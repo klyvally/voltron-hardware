@@ -1,0 +1,189 @@
+<!doctype html>
+<html lang="id">
+<head>
+  <meta charset="utf-8">
+  <meta name="robots" content="noindex">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#0b1020">
+  <title>VOLTRON 3D · Demo Hardware</title>
+  <meta name="description" content="Dashboard 3D VOLTRON mode hardware: data langsung dari master + 3 slave lewat EMQX Cloud">
+  <link rel="stylesheet" href="css/style.css">
+  <script src="https://unpkg.com/mqtt@5.10.1/dist/mqtt.min.js"></script>
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "https://cdn.jsdelivr.net/npm/three@0.169.0/build/three.module.js",
+        "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.169.0/examples/jsm/"
+      }
+    }
+  </script>
+</head>
+<body data-mode="live" data-app="hardware">
+  <div id="stage"></div>
+
+  <!-- ===== bar atas ===== -->
+  <header class="topbar">
+    <div class="card brand">
+      <span class="beacon" id="beacon"></span>
+      <div><b>VOLTRON<span class="brand-long"> · PROTEKSI DAN MONITORING DAYA KOS</span> <span class="demo-tag">DEMO HARDWARE</span></b><small id="updated">Update: –</small></div>
+    </div>
+    <div class="card status-pill">Status: <b id="worst" data-status="AMAN">AMAN</b></div>
+    <div class="top-right">
+      <button type="button" class="card conn" id="conn" data-state="offline" title="Status broker EMQX (klik untuk menyambung ulang)">
+        <span class="dot"></span><span id="connText">Tidak terhubung</span>
+      </button>
+      <button type="button" class="card tbtn" id="btnSettings" title="Pengaturan broker EMQX">⚙ Broker</button>
+    </div>
+  </header>
+
+  <!-- ===== kartu kamar melayang ===== -->
+  <aside class="room-cards" id="roomCards" aria-label="Ringkasan kamar"></aside>
+
+  <!-- ===== laci kontrol kamar terpilih ===== -->
+  <section class="card drawer" id="drawer" hidden aria-live="polite">
+    <header>
+      <div><b id="dTitle">Kamar</b><small id="dSensor"></small></div>
+      <button type="button" class="x" id="dClose" title="Tutup">✕</button>
+    </header>
+    <div class="d-metrics">
+      <div><small>Arus</small><b id="dAmp">–</b></div>
+      <div><small>Daya</small><b id="dWatt">–</b></div>
+      <div><small>Tegangan</small><b id="dVolt">–</b></div>
+      <div><small>Energi</small><b id="dKwh">–</b></div>
+    </div>
+    <p class="d-label">Peralatan <small class="sim-only">— klik/ketuk untuk ON/OFF</small><small class="live-only">— estimasi dari daya terukur</small></p>
+    <div class="apps" id="dApps"></div>
+    <label class="var sim-only">
+      <span>Beban variabel <small>(seperti potensiometer)</small></span>
+      <input type="range" id="dVar" min="0" max="8" step="0.05" value="0">
+      <output id="dVarOut">0.00 A</output>
+    </label>
+    <p class="live-only note">Mode Live: putar potensiometer / nyalakan alat di hardware, animasi ikut berubah.</p>
+    <div class="actions">
+      <button type="button" class="btn ok" id="dReset">Pulihkan (RESET)</button>
+      <button type="button" class="btn bad" id="dTrip">Putus (TRIP)</button>
+    </div>
+    <button type="button" class="btn live-only d-test" id="dTest" title="Kirim TEST,Sx: LED, buzzer & relay slave diuji, hasil kembali ±6 detik">🔧 Uji komisioning slave ini</button>
+  </section>
+
+  <!-- ===== panel MASTER: total beban + grafik log ===== -->
+  <section class="card mpanel" id="masterPanel" hidden aria-labelledby="mTitle">
+    <header>
+      <div><b id="mTitle">MASTER · Total Beban Kos</b><small>Arduino Mega + gateway MQTT · <span id="mConn"></span></small></div>
+      <button type="button" class="x" id="mClose" title="Tutup">✕</button>
+    </header>
+    <div class="m-stats">
+      <div><small>Total arus</small><b id="mAmp">–</b></div>
+      <div><small>Total daya</small><b id="mWatt">–</b></div>
+      <div><small>Energi</small><b id="mKwh">–</b></div>
+      <div><small>Puncak daya</small><b id="mPeak">–</b></div>
+    </div>
+    <div class="m-sub"><b>Rincian per kamar</b><span id="mTrip" data-bad="0">–</span></div>
+    <div class="m-rooms" id="mRooms"></div>
+    <div class="m-hw live-only">
+      <div class="m-sub"><b>Perintah hardware</b><small class="muted">lewat <code>koswatt/cmd</code></small></div>
+      <div class="hw-btns">
+        <button type="button" class="btn" id="hwTest" title="TEST,ALL — master cek EEPROM, tiap slave uji LED, buzzer & relay; hasil ±6 detik">🔧 Uji komisioning</button>
+        <button type="button" class="btn" id="hwPull" title="PULL,ALL — tarik riwayat TRIP (maks. 20) dari EEPROM master">⇩ Tarik log TRIP</button>
+        <button type="button" class="btn ok" id="hwResetAll" title="RESET,ALL — pulihkan relay semua kamar">Pulihkan semua</button>
+        <button type="button" class="btn bad" id="hwTripAll" title="TRIP,ALL — putus listrik semua kamar">Putus semua</button>
+      </div>
+      <div class="hw-comm" id="hwComm" aria-label="Hasil uji komisioning"></div>
+      <details class="hw-log" id="hwLogBox">
+        <summary><b>Log TRIP (EEPROM master)</b> <small id="hwLogInfo">belum ditarik</small></summary>
+        <div class="hw-log-wrap">
+          <table>
+            <thead><tr><th>#</th><th>Kamar</th><th>Waktu</th><th>Arus</th><th>Daya</th><th>Tegangan</th></tr></thead>
+            <tbody id="hwLogBody"></tbody>
+          </table>
+        </div>
+        <button type="button" class="link" id="hwClear">Hapus log EEPROM (CLEARLOG)</button>
+      </details>
+    </div>
+    <div class="m-sub">
+      <b>Log beban per kamar</b>
+      <div class="m-ctrls">
+        <div class="seg sm" id="mMetric" role="group" aria-label="Besaran">
+          <button type="button" data-m="amp" aria-pressed="true">Arus</button>
+          <button type="button" data-m="watt" aria-pressed="false">Daya</button>
+        </div>
+        <div class="seg sm" id="mRange" role="group" aria-label="Rentang waktu">
+          <button type="button" data-r="60" aria-pressed="false">1 mnt</button>
+          <button type="button" data-r="300" aria-pressed="true">5 mnt</button>
+          <button type="button" data-r="900" aria-pressed="false">15 mnt</button>
+        </div>
+      </div>
+    </div>
+    <div class="m-chart">
+      <canvas id="mCanvas" role="img" aria-label="Grafik log beban per kamar"></canvas>
+      <div class="m-tip" id="mTip" hidden></div>
+    </div>
+    <footer>
+      <small>Sampel tiap 1 detik · garis putus-putus = batas, titik-titik = 85% · area merah = TRIP</small>
+      <button type="button" class="link" id="mCsv">Unduh CSV</button>
+    </footer>
+  </section>
+
+  <!-- ===== dock bawah ===== -->
+  <nav class="card dock" aria-label="Kontrol">
+    <div class="seg" id="modeSwitch" role="group" aria-label="Sumber data">
+      <button type="button" data-mode="sim" aria-pressed="true">Simulasi</button>
+      <button type="button" data-mode="live" aria-pressed="false">Live · Hardware</button>
+    </div>
+    <span class="sep"></span>
+    <button type="button" class="dbtn" id="btnMaster" aria-pressed="false">▦ <span>Master</span></button>
+    <button type="button" class="dbtn" id="btnLimit" aria-expanded="false">⚡ Batas <b id="limitChip">5.0 A</b></button>
+    <button type="button" class="dbtn" id="btnNight" aria-pressed="true">☾ <span>Malam</span></button>
+    <button type="button" class="dbtn" id="btnRoof" aria-pressed="false">⌂ <span>Atap</span></button>
+    <button type="button" class="dbtn" id="btnPeds" aria-pressed="false" title="Aktifkan/matikan pejalan kaki di kota (P)">🚶 <span>Pejalan</span></button>
+    <button type="button" class="dbtn" id="btnCards" aria-pressed="true" title="Tampilkan/sembunyikan kartu status kamar (S)">▤ <span>Status</span></button>
+    <button type="button" class="dbtn" id="btnLabels" aria-pressed="true" title="Tampilkan/sembunyikan label di scene 3D (L)">🏷 <span>Label</span></button>
+    <button type="button" class="dbtn" id="btnLog" aria-pressed="false">☰ <span>Log</span></button>
+    <button type="button" class="dbtn" id="btnIntro" title="Putar ulang animasi pembuka">🎬 <span>Intro</span></button>
+    <button type="button" class="dbtn" id="btnHome">⟲ <span>Reset Kamera</span></button>
+  </nav>
+
+  <section class="card pop" id="limitPop" hidden>
+    <label for="limit">Batas arus per kamar <output id="limitOut">–</output> <small id="limitW"></small></label>
+    <input id="limit" type="range" min="0.5" max="15" step="0.1">
+    <p class="hint">≥ 85% = <span class="t-warn">PERINGATAN</span>, ≥ 100% = <span class="t-bad">TRIP</span>.</p>
+    <p class="hint live-only">Mode Live: dikirim sebagai <code>LIMIT,x.xx</code> ke ketiga slave dan disimpan di EEPROM slave
+      (bawaan firmware 10 A). Slave baru memutus relay bila arus ≥ batas selama 4 detik.</p>
+  </section>
+
+  <section class="card log" id="logBox" hidden>
+    <header><b>Log kejadian</b><button type="button" class="link" id="btnClearLog">Bersihkan</button></header>
+    <ol id="logList"></ol>
+  </section>
+
+  <div class="legend card"><span>🖱 Putar</span><span>🔍 Zoom</span><span class="sim-only">👆 Klik alat = ON/OFF</span></div>
+
+  <!-- ===== intro ===== -->
+  <div class="intro-cap" id="introCap" aria-live="polite"><b id="introTitle"></b><small id="introSub"></small></div>
+  <button type="button" class="card intro-skip" id="introSkip" title="Lewati animasi pembuka (Esc)">Lewati intro ⏭</button>
+
+  <div id="tip" class="tip" hidden></div>
+  <div id="toast" class="toast" role="status"></div>
+
+  <dialog id="settings">
+    <form method="dialog" id="settingsForm">
+      <h2>Broker MQTT (EMQX)</h2>
+      <p class="set-note" id="setNote" hidden></p>
+      <label>Profil <select id="setPreset"></select></label>
+      <label>URL WebSocket <input id="setUrl" type="text" spellcheck="false" placeholder="ws://localhost:8083/mqtt"></label>
+      <div class="row">
+        <label>Username <input id="setUser" type="text" autocomplete="off"></label>
+        <label>Password <input id="setPass" type="password" autocomplete="off"></label>
+      </div>
+      <p class="hint">Topik: <code>koswatt/data</code> (data slave, COMM_*, LOG:*), <code>koswatt/cmd</code> (RESET/TRIP/TEST/PULL/LIMIT/CLEARLOG), <code>koswatt/limit</code> (batas, retained).
+        Hardware VOLTRON (ESP8266) memakai <b>EMQX Cloud</b>, jadi pilih profil itu untuk mode Live.</p>
+      <menu>
+        <button type="submit" value="cancel" class="btn">Batal</button>
+        <button type="submit" value="ok" class="btn primary">Simpan &amp; hubungkan</button>
+      </menu>
+    </form>
+  </dialog>
+
+  <script type="module" src="js/main.js"></script>
+</body>
+</html>
