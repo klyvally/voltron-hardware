@@ -10,7 +10,6 @@ import {
 import { EmqxClient, parseHwLine } from "./mqtt-emqx.js";
 import { KosScene, STATUS_HEX } from "./scene.js";
 import { MasterPanel } from "./master-panel.js";
-import { requireRole, brokerForSession, logout } from "./auth.js";
 
 const $ = (s, el = document) => el.querySelector(s);
 const APP = Object.fromEntries(APPLIANCES.map((a) => [a.key, a]));
@@ -29,7 +28,9 @@ const USE_BROKER = DEMO !== "simulasi";
 const LIMIT_KEY = DEMO ? `v3d_limit_a_${DEMO}` : "v3d_limit_a";   // batas tiap halaman disimpan terpisah
 const START_LIMIT = DEMO === "hardware" ? HW_DEFAULT_LIMIT : DEFAULT_LIMIT;
 /* Demo Hardware hanya untuk akun pemilik kos (login.html); kredensial broker ikut dari akun. */
-const SESSION = DEMO === "hardware" ? requireRole("pemilik") : null;
+/* Modul login hanya dimuat di Demo Hardware; Demo Simulasi (pameran publik) tetap tanpa login. */
+const AUTH = DEMO === "hardware" ? await import("./auth.js") : null;
+const SESSION = AUTH ? AUTH.requireRole("pemilik") : null;
 
 /* ------------------------------------------------------------------ state */
 const state = {
@@ -41,7 +42,7 @@ const state = {
   peds: store.get("v3d_peds", "0") === "1",
   roof: false,
   selected: null,
-  broker: SESSION ? brokerForSession(SESSION) : loadBrokerSettings(),
+  broker: SESSION ? AUTH.brokerForSession(SESSION) : loadBrokerSettings(),
   lastData: 0
 };
 
@@ -735,7 +736,7 @@ function bindDock() {
   $("#btnSettings").addEventListener("click", () => openSettings());
   if (SESSION && $("#btnLogout")) {
     $("#whoName").textContent = SESSION.nama || "Pemilik";
-    $("#btnLogout").addEventListener("click", () => { mq.disconnect(); logout(); });
+    $("#btnLogout").addEventListener("click", () => { mq.disconnect(); AUTH.logout(); });
   }
   $("#conn").addEventListener("click", () => { if (!mq.connected) connectBroker(); });
   $("#limit").addEventListener("input", (e) => setLimit(parseFloat(e.target.value), false));
