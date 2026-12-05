@@ -10,6 +10,7 @@ import {
 import { EmqxClient, parseHwLine } from "./mqtt-emqx.js";
 import { KosScene, STATUS_HEX } from "./scene.js";
 import { MasterPanel } from "./master-panel.js";
+import { requireRole, brokerForSession, logout } from "./auth.js";
 
 const $ = (s, el = document) => el.querySelector(s);
 const APP = Object.fromEntries(APPLIANCES.map((a) => [a.key, a]));
@@ -27,6 +28,8 @@ const FIXED_MODE = DEMO === "hardware" ? "live" : DEMO === "simulasi" ? "sim" : 
 const USE_BROKER = DEMO !== "simulasi";
 const LIMIT_KEY = DEMO ? `v3d_limit_a_${DEMO}` : "v3d_limit_a";   // batas tiap halaman disimpan terpisah
 const START_LIMIT = DEMO === "hardware" ? HW_DEFAULT_LIMIT : DEFAULT_LIMIT;
+/* Demo Hardware hanya untuk akun pemilik kos (login.html); kredensial broker ikut dari akun. */
+const SESSION = DEMO === "hardware" ? requireRole("pemilik") : null;
 
 /* ------------------------------------------------------------------ state */
 const state = {
@@ -38,7 +41,7 @@ const state = {
   peds: store.get("v3d_peds", "0") === "1",
   roof: false,
   selected: null,
-  broker: loadBrokerSettings(),
+  broker: SESSION ? brokerForSession(SESSION) : loadBrokerSettings(),
   lastData: 0
 };
 
@@ -320,7 +323,9 @@ const mq = new EmqxClient({
     if (st === "offline" && /not authori[sz]ed|bad user ?name|password/i.test(text)) {
       mq.disconnect();                                   // berhenti mencoba ulang dengan password salah
       $("#connText").textContent = "Login broker ditolak";
-      promptLogin("Username/password ditolak broker EMQX. Periksa lagi lalu simpan.");
+      promptLogin(SESSION && state.broker.preset === "cloud"
+        ? "Kredensial broker di akun ini ditolak EMQX. Perbarui akun.json lalu jalankan buat_akun.bat, atau isi manual di sini."
+        : "Username/password ditolak broker EMQX. Periksa lagi lalu simpan.");
     }
   },
   onMessage(topic, text) {
@@ -479,10 +484,50 @@ function buildUI() {
   $("#hwTest").addEventListener("click", () => testHardware("ALL"));
   $("#hwPull").addEventListener("click", () => pullHwLog("ALL"));
   $("#hwClear").addEventListener("click", clearHwLog);
+  buildRoomControls();
   $("#hwResetAll").addEventListener("click", () => allRooms("RESET"));
   $("#hwTripAll").addEventListener("click", () => allRooms("TRIP"));
   renderHw();
   $("#dClose").addEventListener("click", () => selectRoom(null));
+}
+
+/* Panel master: putus / pulihkan listrik tiap kamar (pemilik kos). */
+function buildRoomControls() {
+  const wrap = $("#mCtl");
+  if (!wrap) return;
+  wrap.innerHTML = rooms.map((r) => `
+    <div class="ctl-row" data-id="${r.id}">
+      <b>Kamar ${r.id}</b><span class="badge">–</span>
+      <button type="button" class="btn ok" data-act="reset" title="RESET,S${r.id}: sambungkan lagi relay kamar ${r.id}">↺ Pulihkan</button>
+      <button type="button" class="btn bad" data-act="trip" title="TRIP,S${r.id}: putus listrik kamar ${r.id}">⏻ Putus</button>
+      ${SESSION ? `<a class="ctl-view" href="kamar.html?k=${r.id}" target="_blank" rel="noopener" title="Buka tampilan penghuni kamar ${r.id} (tab baru)">Lihat ↗</a>` : ""}
+    </div>`).join("");
+  wrap.addEventListener("click", (e) => {
+    const b = e.target.closest("button[data-act]");
+    if (!b) return;
+    const id = Number(b.closest(".ctl-row").dataset.id);
+    if (b.dataset.act === "trip") {
+      tripRoom(id);
+      toast(state.mode === "live" ? `TRIP dikirim ke Kamar ${id}` : `Listrik Kamar ${id} diputus`);
+    } else {
+      const wasTripped = rooms[id - 1].tripped;
+      resetRoom(id);
+      if (state.mode === "live" || wasTripped) toast(state.mode === "live" ? `RESET dikirim ke Kamar ${id}` : `Listrik Kamar ${id} dipulihkan`);
+    }
+    renderUI();
+  });
+}
+
+function renderRoomControls() {
+  for (const r of rooms) {
+    const row = document.querySelector(`.ctl-row[data-id="${r.id}"]`);
+    if (!row) continue;
+    const known = r.status !== "MENUNGGU DATA";
+    row.dataset.status = r.status;
+    row.querySelector(".badge").textContent = r.tripped ? "TRIP · 0 V" : known ? r.status : "MENUNGGU";
+    row.querySelector('[data-act="reset"]').disabled = known && !r.tripped;
+    row.querySelector('[data-act="trip"]').disabled = r.tripped;
+  }
 }
 
 const fmtVal = (v, unit, digits) => `${v.toFixed(digits)}<i>${unit}</i>`;
@@ -518,6 +563,8 @@ function renderUI() {
     const shown = live ? r.visOn : r.on;
     for (const [k, b] of dChips) { b.classList.toggle("on", shown.has(k)); b.disabled = live; }
   }
+
+  renderRoomControls();
 
   // status global
   document.body.dataset.worst = worst;
@@ -685,7 +732,11 @@ function bindDock() {
   $("#introSkip").addEventListener("click", skipIntro);
   $("#btnMaster").addEventListener("click", () => (master.isOpen ? closeMaster() : openMaster()));
   $("#mClose").addEventListener("click", closeMaster);
-  $("#btnSettings").addEventListener("click", openSettings);
+  $("#btnSettings").addEventListener("click", () => openSettings());
+  if (SESSION && $("#btnLogout")) {
+    $("#whoName").textContent = SESSION.nama || "Pemilik";
+    $("#btnLogout").addEventListener("click", () => { mq.disconnect(); logout(); });
+  }
   $("#conn").addEventListener("click", () => { if (!mq.connected) connectBroker(); });
   $("#limit").addEventListener("input", (e) => setLimit(parseFloat(e.target.value), false));
   $("#limit").addEventListener("change", (e) => setLimit(parseFloat(e.target.value), true));

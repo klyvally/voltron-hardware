@@ -1,0 +1,103 @@
+<!doctype html>
+<html lang="id">
+<head>
+  <meta charset="utf-8">
+  <meta name="robots" content="noindex">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#0b1020">
+  <title>VOLTRON · Masuk</title>
+  <meta name="description" content="Login dashboard VOLTRON: pemilik kos (dashboard 3D + kontrol) atau penghuni kamar (pemantauan)">
+  <link rel="stylesheet" href="css/style.css">
+  <style>
+    html, body { overflow: auto; }
+    body { min-height: 100%; display: flex; flex-direction: column; align-items: center; justify-content: center; padding: 28px 16px;
+      background: radial-gradient(1100px 600px at 50% -10%, rgba(56,189,248,.14), transparent 70%), var(--bg); }
+    .hero { text-align: center; margin-bottom: 20px; }
+    .hero .logo { font-size: 40px; font-weight: 800; letter-spacing: .18em; margin: 0; }
+    .hero .logo span { color: var(--accent); }
+    .hero p { color: var(--muted); margin: 6px 0 0; font-size: 14.5px; }
+    .login { width: min(380px, 100%); padding: 22px; border-top: 4px solid var(--accent); display: flex; flex-direction: column; gap: 12px; }
+    .login h2 { margin: 0; font-size: 19px; }
+    .login label { display: flex; flex-direction: column; gap: 5px; font-size: 13px; color: var(--muted); }
+    .login input[type=text], .login input[type=password] { padding: 10px 12px; border-radius: 9px; border: 1px solid var(--line);
+      background: #020617; color: var(--text); font-size: 15px; }
+    .login input:focus { outline: 2px solid var(--accent); outline-offset: 1px; }
+    .login .chk { flex-direction: row; align-items: center; gap: 8px; }
+    .login .btn { padding: 11px; font-size: 15px; }
+    .login .btn[disabled] { opacity: .6; cursor: wait; }
+    .err { margin: 0; padding: 8px 10px; border-radius: 8px; font-size: 13px; color: #fecaca; background: rgba(239,68,68,.14); border: 1px solid rgba(239,68,68,.4); }
+    .roles { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; font-size: 12px; color: var(--muted); }
+    .roles div { background: rgba(2,6,23,.45); border-radius: 9px; padding: 8px 10px; }
+    .roles b { display: block; color: var(--text); font-size: 12.5px; margin-bottom: 2px; }
+    .already { display: flex; flex-direction: column; gap: 8px; }
+    .already p { margin: 0; font-size: 14px; }
+    .row2 { display: flex; gap: 8px; }
+    .row2 .btn { text-align: center; text-decoration: none; }
+    .menu-link { margin-top: 18px; color: var(--accent); font-size: 13px; }
+  </style>
+</head>
+<body>
+  <header class="hero">
+    <h1 class="logo">VOLT<span>RON</span></h1>
+    <p>Proteksi &amp; Monitoring Daya Kamar Kos</p>
+  </header>
+
+  <main class="card login">
+    <h2>Masuk</h2>
+    <div class="already" id="already" hidden>
+      <p>Kamu sudah masuk sebagai <b id="whoName"></b>.</p>
+      <div class="row2">
+        <a class="btn primary" id="goOn" href="#">Lanjutkan →</a>
+        <button type="button" class="btn" id="swap">Ganti akun</button>
+      </div>
+    </div>
+    <form id="form" autocomplete="on">
+      <div style="display:flex;flex-direction:column;gap:12px">
+        <label>Username <input type="text" id="user" name="username" autocomplete="username" autocapitalize="none" spellcheck="false" required></label>
+        <label>Password <input type="password" id="pass" name="password" autocomplete="current-password" required></label>
+        <label class="chk"><input type="checkbox" id="remember"> Ingat saya di perangkat ini</label>
+        <p class="err" id="err" role="alert" hidden></p>
+        <button type="submit" class="btn primary" id="submit">Masuk</button>
+      </div>
+    </form>
+    <div class="roles">
+      <div><b>🏠 Pemilik kos</b>Dashboard 3D, kontrol putus &amp; pulihkan listrik tiap kamar</div>
+      <div><b>🛏 Penghuni</b>Pantau listrik kamarnya sendiri (tanpa kontrol)</div>
+    </div>
+  </main>
+
+  <script type="module">
+    import { getSession, login, homeFor } from "./js/auth.js";
+    const $ = (s) => document.querySelector(s);
+
+    const s = getSession();
+    if (s) {
+      $("#already").hidden = false;
+      $("#form").hidden = true;
+      $("#whoName").textContent = s.nama + (s.peran === "pemilik" ? " (pemilik)" : ` (kamar ${s.kamar})`);
+      $("#goOn").href = homeFor(s);
+      $("#swap").addEventListener("click", () => {
+        for (const st of [sessionStorage, localStorage]) st.removeItem("voltron_sesi");
+        $("#already").hidden = true; $("#form").hidden = false; $("#user").focus();
+      });
+    } else $("#user").focus();
+
+    $("#form").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const btn = $("#submit");
+      btn.disabled = true; btn.textContent = "Memeriksa…";
+      $("#err").hidden = true;
+      try {
+        const sesi = await login($("#user").value, $("#pass").value, $("#remember").checked);
+        btn.textContent = "Berhasil ✓";
+        location.replace(homeFor(sesi));
+      } catch (err) {
+        $("#err").textContent = err.message;
+        $("#err").hidden = false;
+        $("#pass").select();
+        btn.disabled = false; btn.textContent = "Masuk";
+      }
+    });
+  </script>
+</body>
+</html>
