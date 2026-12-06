@@ -684,6 +684,42 @@ function bindScene() {
   el.addEventListener("dblclick", () => selectRoom(null));
 }
 
+/* -------------------------------------------------------------- suara */
+function soundButtonUI() {
+  const b = $("#btnSound");
+  b.setAttribute("aria-pressed", String(state.sound));
+  b.firstChild.textContent = state.sound ? "🔊 " : "🔇 ";
+}
+function setSound(on, note = true) {
+  state.sound = on;
+  store.set("v3d_sound", on ? "1" : "0");
+  soundButtonUI();
+  if (on) sound.enable().catch(() => {});
+  else { sound.introEnd(true); sound.disable(); }
+  if (note) toast(on ? "Suara aktif: lalu lintas, burung/jangkrik, kipas, relay & buzzer slave" : "Suara dimatikan");
+}
+/* Musik pengantar intro. Browser baru mengizinkan suara setelah ada interaksi; bila ditahan
+   (mis. halaman baru dibuka), tampilkan tombol "🔊 Putar suara" di pojok tanpa melewati intro. */
+function introAudio() {
+  const btn = $("#introSound");
+  btn.hidden = true;
+  if (!state.sound) { btn.hidden = false; return; }
+  sound.enable().catch(() => {});
+  setTimeout(() => {
+    if (!scene.introActive) return;
+    if (sound.ctx && sound.ctx.state === "running" && sound.enabled) sound.introStart(scene.intro.t);
+    else btn.hidden = false;
+  }, 300);
+}
+function bindIntroSound() {
+  $("#introSound").addEventListener("click", async () => {
+    $("#introSound").hidden = true;
+    if (!state.sound) setSound(true, false);
+    try { await sound.enable(); } catch { return; }
+    if (scene.introActive) sound.introStart(scene.intro.t);
+  });
+}
+
 /* --------------------------------------------------------------- dock */
 let toggleCards = () => {}, toggleLabels = () => {}, togglePeds = () => {}, toggleSound = () => {};
 function bindDock() {
@@ -722,18 +758,9 @@ function bindDock() {
   applyPeds();
   // 🔊 suara: browser hanya mengizinkan audio setelah interaksi, jadi bila tersimpan "aktif"
   // suara dinyalakan pada klik / tombol pertama.
-  const applySound = () => {
-    togglePress($("#btnSound"), state.sound);
-    $("#btnSound").firstChild.textContent = state.sound ? "🔊 " : "🔇 ";
-    if (state.sound) sound.enable().catch(() => {}); else sound.disable();
-  };
-  toggleSound = () => {
-    state.sound = !state.sound; store.set("v3d_sound", state.sound ? "1" : "0"); applySound();
-    toast(state.sound ? "Suara aktif: lalu lintas, burung/jangkrik, kipas, relay & buzzer slave" : "Suara dimatikan");
-  };
+  toggleSound = () => setSound(!state.sound);
   $("#btnSound").addEventListener("click", toggleSound);
-  togglePress($("#btnSound"), state.sound);
-  $("#btnSound").firstChild.textContent = state.sound ? "🔊 " : "🔇 ";
+  soundButtonUI();
   if (state.sound) {
     const first = () => { removeEventListener("pointerdown", first, true); removeEventListener("keydown", first, true); if (state.sound) sound.enable().catch(() => {}); };
     addEventListener("pointerdown", first, true); addEventListener("keydown", first, true);
@@ -802,8 +829,11 @@ function startIntro() {
   showIntroCaption(true);
   scene.setRoof(true);                      // intro memperlihatkan rumah kos beratap
   scene.playIntro({ onDone: endIntro });
+  introAudio();
 }
-function endIntro() {
+function endIntro(skipped = false) {
+  sound.introEnd(skipped);
+  $("#introSound").hidden = true;
   showIntroCaption(false);
   document.body.classList.remove("intro");
   scene.setLabelsVisible(state.labels);
@@ -823,6 +853,7 @@ buildUI();
 bindSettings();
 bindScene();
 bindDock();
+bindIntroSound();
 // animasi pembuka setiap dashboard dibuka (dilewati bila pengguna memilih kurangi gerakan)
 if (!window.matchMedia("(prefers-reduced-motion: reduce)").matches) startIntro();
 scene.setNight(state.night);

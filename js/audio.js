@@ -12,6 +12,7 @@
 
    Browser hanya mengizinkan suara setelah ada interaksi pengguna, jadi suara baru menyala
    setelah tombol 🔊 Suara ditekan (atau klik pertama, bila sebelumnya sudah diaktifkan).
+   Musik pengantar mengiringi animasi intro (introStart / introEnd).
    ========================================================================== */
 
 import * as THREE from "three";
@@ -28,6 +29,7 @@ export class SoundScape {
     this.ctx = null;
     this.prev = {};             // status kamar sebelumnya, untuk mendeteksi TRIP / pulih / peringatan
     this._acc = 0;
+    this.duck = 1;              // < 1 saat musik intro: suara latar & kendaraan dipelankan
   }
 
   /* ------------------------------------------------------------ on / off */
@@ -59,6 +61,11 @@ export class SoundScape {
     S.camera.add(this.listener);
     const ctx = (this.ctx = this.listener.context);
     this.out = this.listener.getInput();
+    // limiter di ujung rantai supaya tidak pernah pecah (clipping), apa pun yang berbunyi bersamaan
+    const lim = ctx.createDynamicsCompressor();
+    lim.threshold.value = -3; lim.knee.value = 0; lim.ratio.value = 20; lim.attack.value = 0.002; lim.release.value = 0.15;
+    this.listener.gain.disconnect(); this.listener.gain.connect(lim).connect(ctx.destination);
+    this.limiter = lim;
 
     // bus latar
     const bus = (v) => { const g = ctx.createGain(); g.gain.value = v; g.connect(this.out); return g; };
@@ -206,6 +213,7 @@ export class SoundScape {
   _worldPos(obj) { return obj.getWorldPosition(new THREE.Vector3()); }
 
   _env(g, t, peak, a, hold, r) {
+    g.gain.value = 0;                       // senyap juga SEBELUM t (bawaan GainNode = 1)
     g.gain.setValueAtTime(0, t);
     g.gain.linearRampToValueAtTime(peak, t + a);
     g.gain.setValueAtTime(peak, t + a + hold);
@@ -297,6 +305,152 @@ export class SoundScape {
     o.connect(g).connect(pan); o.start(t0); o.stop(t0 + notes * step + 0.1);
   }
 
+  /* ---------------------------------------------------------- musik intro */
+  /*
+   * Musik pengantar ±20.5 dtk, mengikuti animasi kamera (scene.playIntro):
+   *   0 – 9 dtk   pad hangat C mayor yang perlahan "terbuka" + desir naik; bunyi "power-up" + arpeggio saat judul VOLTRON muncul
+   *   2 dtk ~     denyut bas 120 BPM (seperti detak listrik); hi-hat masuk saat kamera mendekati kos (5.4 dtk)
+   *   9.2 dtk     whoosh saat kamera menukik ke orbit; 10.1 dtk akor F → Am → G + arpeggio bergema selama orbit 360°
+   *   akhir       introEnd(): akor C + dentum + kilau & percik "listrik menyala" saat kamera tiba di tampilan awal
+   * offset: detik intro yang sudah lewat (suara dinyalakan di tengah intro).
+   */
+  introStart(offset = 0) {
+    if (!this._ok()) return;
+    this._introFade(0.05);
+    const ctx = this.ctx, now = ctx.currentTime, t0 = now + 0.05 - offset;
+    // (tanpa compressor: DynamicsCompressor Web Audio menambah "makeup gain" otomatis → bisa pecah)
+    const bus = ctx.createGain(); bus.gain.value = 0; bus.gain.setTargetAtTime(1.3, now, 0.35);
+    bus.connect(this.out);
+    const echo = ctx.createDelay(1); echo.delayTime.value = 0.375;
+    const fb = ctx.createGain(); fb.gain.value = 0.38;
+    const echoLp = this._biquad("lowpass", 2800, 0.5);
+    echo.connect(echoLp).connect(fb).connect(echo); echoLp.connect(bus);
+    this.introBus = bus; this.duck = 0.3;
+    const T = (s) => t0 + s;
+    const ahead = (s) => T(s) >= now - 0.01;
+
+    // ---- pad akor (2 saw sedikit fals per nada → hangat & lebar)
+    const CHORDS = [
+      [0, 10.4, [130.81, 196.0, 246.94, 329.63], true],    // Cmaj7, filter membuka
+      [10.1, 14.3, [174.61, 220.0, 261.63, 329.63]],        // Fmaj7
+      [14.0, 17.3, [110.0, 220.0, 261.63, 329.63]],         // Am7
+      [17.0, 27, [98.0, 196.0, 246.94, 293.66]],            // G (bertahan sampai akhir intro)
+    ];
+    for (const [a, b, notes, open] of CHORDS) {
+      if (!ahead(b)) continue;
+      const s = Math.max(T(a), now), e = T(b);
+      const lp = this._biquad("lowpass", open ? 320 : 1700, 0.7);
+      if (open) { lp.frequency.setValueAtTime(320, T(0)); lp.frequency.exponentialRampToValueAtTime(2200, T(9)); }
+      const g = ctx.createGain();
+      g.gain.setValueAtTime(0, s);
+      const lvl = open ? 0.05 : 0.038;
+      g.gain.linearRampToValueAtTime(lvl, s + (open ? 2.5 : 0.6));
+      g.gain.setValueAtTime(lvl, Math.max(s + 0.7, e - 0.5));
+      g.gain.linearRampToValueAtTime(0, e);
+      lp.connect(g).connect(bus);
+      for (const f of notes) for (const det of [-7, 7]) {
+        const o = ctx.createOscillator(); o.type = "sawtooth"; o.frequency.value = f; o.detune.value = det;
+        o.connect(lp); o.start(s); o.stop(e + 0.05);
+      }
+    }
+
+    // ---- desir naik di awal & whoosh saat menukik ke orbit
+    const sweep = (a, dur, f0, f1, peak) => {
+      if (!ahead(a + dur)) return;
+      const src = ctx.createBufferSource(); src.buffer = this.pink;
+      const bp = this._biquad("bandpass", f0, 1.1);
+      bp.frequency.setValueAtTime(f0, T(a)); bp.frequency.exponentialRampToValueAtTime(f1, T(a + dur));
+      const g = ctx.createGain(); g.gain.setValueAtTime(0, T(a));
+      g.gain.linearRampToValueAtTime(peak, T(a + dur * 0.7)); g.gain.linearRampToValueAtTime(0, T(a + dur));
+      src.connect(bp).connect(g).connect(bus); src.start(Math.max(T(a), now), Math.random()); src.stop(T(a + dur) + 0.05);
+    };
+    sweep(0, 3.2, 250, 3200, 0.35);
+    sweep(8.4, 1.9, 500, 4200, 0.45);
+
+    // ---- "power-up" + arpeggio saat judul muncul
+    if (ahead(0.4)) {
+      const o = ctx.createOscillator(); o.frequency.setValueAtTime(180, T(0.4)); o.frequency.exponentialRampToValueAtTime(1400, T(1.1));
+      const g = ctx.createGain(); this._env(g, T(0.4), 0.07, 0.05, 0.4, 0.35);
+      o.connect(g).connect(bus); g.connect(echo); o.start(T(0.4)); o.stop(T(1.3));
+    }
+    const pluck = (s, f, peak, dur = 0.45) => {
+      if (!ahead(s)) return;
+      const o = ctx.createOscillator(); o.type = "triangle"; o.frequency.value = f;
+      const g = ctx.createGain(); this._env(g, T(s), peak, 0.004, 0.02, dur);
+      o.connect(g); g.connect(bus); g.connect(echo); o.start(T(s)); o.stop(T(s) + dur + 0.1);
+    };
+    [523.25, 659.25, 783.99, 1046.5].forEach((f, i) => pluck(1.0 + i * 0.1, f, 0.07, 0.6));
+
+    // ---- denyut bas 120 BPM (akar akor), makin tegas setelah 4 ketukan
+    const ROOT = (s) => (s < 10.1 ? 65.41 : s < 14 ? 87.31 : s < 17 ? 55.0 : 49.0);
+    for (let s = 2; s < 20.3; s += 0.5) {
+      if (!ahead(s)) continue;
+      const f = ROOT(s), o = ctx.createOscillator();
+      o.frequency.setValueAtTime(f * 2.2, T(s)); o.frequency.exponentialRampToValueAtTime(f, T(s) + 0.06);
+      const g = ctx.createGain(); this._env(g, T(s), s < 4 ? 0.12 : 0.22, 0.005, 0.05, 0.3);
+      o.connect(g).connect(bus); o.start(T(s)); o.stop(T(s) + 0.45);
+    }
+    // ---- hi-hat (seperdelapan, aksen di ketukan lemah) mulai kamera mendekati kos
+    for (let s = 5.5; s < 20.3; s += 0.25) {
+      if (!ahead(s)) continue;
+      const off = Math.round((s - 5.5) / 0.25) % 2 === 1;
+      this._burst(bus, T(s), off ? 0.06 : 0.035, off ? 0.07 : 0.04, this._biquad("highpass", 7500, 0.7));
+    }
+    // ---- arpeggio bergema selama orbit
+    const ARP = (s) => (s < 14 ? [349.23, 440, 523.25, 659.25] : s < 17 ? [440, 523.25, 659.25, 880] : [392, 493.88, 587.33, 783.99]);
+    const PAT = [0, 1, 2, 3, 2, 1, 2, 3];
+    let k = 0;
+    for (let s = 10.1; s < 20.2; s += 0.25, k++) pluck(s, ARP(s)[PAT[k % PAT.length]], 0.035, 0.35);
+
+    // cadangan: bila introEnd tidak terpanggil, tutup sendiri
+    clearTimeout(this._introTimer);
+    this._introTimer = setTimeout(() => this.introEnd(true), (T(24) - now) * 1000);
+  }
+
+  /** skipped: intro dilewati (musik memudar cepat) atau selesai (akor penutup "listrik menyala") */
+  introEnd(skipped) {
+    clearTimeout(this._introTimer);
+    if (!this.introBus) { this.duck = 1; return; }
+    this._introFade(skipped ? 0.5 : 0.35);
+    this.duck = 1;
+    if (skipped || !this._ok()) return;
+    const ctx = this.ctx, t = ctx.currentTime + 0.02;
+    const bus = ctx.createGain(); bus.gain.value = 1.0; bus.connect(this.out);
+    const echo = ctx.createDelay(1); echo.delayTime.value = 0.3;
+    const fb = ctx.createGain(); fb.gain.value = 0.4;
+    echo.connect(fb).connect(echo); echo.connect(bus);
+    // akor C lebar, meluruh 4.5 dtk
+    const lp = this._biquad("lowpass", 3200, 0.6);
+    lp.frequency.setValueAtTime(3200, t); lp.frequency.exponentialRampToValueAtTime(700, t + 4.5);
+    const g = ctx.createGain(); this._env(g, t, 0.028, 0.02, 0.4, 4);
+    lp.connect(g).connect(bus);
+    for (const f of [65.41, 130.81, 196.0, 261.63, 329.63, 392.0, 523.25]) for (const det of [-6, 6]) {
+      const o = ctx.createOscillator(); o.type = "sawtooth"; o.frequency.value = f; o.detune.value = det;
+      o.connect(lp); o.start(t); o.stop(t + 4.6);
+    }
+    // dentum bawah
+    const boom = ctx.createOscillator(); boom.frequency.setValueAtTime(95, t); boom.frequency.exponentialRampToValueAtTime(38, t + 1.2);
+    const bg = ctx.createGain(); this._env(bg, t, 0.3, 0.005, 0.05, 1.3);
+    boom.connect(bg).connect(bus); boom.start(t); boom.stop(t + 1.5);
+    // kilau nada tinggi + percik listrik
+    [1046.5, 1567.98, 2093.0].forEach((f, i) => {
+      const o = ctx.createOscillator(); o.type = "triangle"; o.frequency.value = f;
+      const gg = ctx.createGain(); this._env(gg, t + 0.05 + i * 0.08, 0.04, 0.004, 0.05, 1.2);
+      o.connect(gg); gg.connect(bus); gg.connect(echo); o.start(t); o.stop(t + 2);
+    });
+    for (let i = 0; i < 7; i++) this._burst(bus, t + 0.03 + Math.random() * 0.45, 0.02, 0.12 * Math.random() + 0.05, this._biquad("bandpass", 2500 + Math.random() * 3000, 3));
+    setTimeout(() => bus.disconnect(), 6500);
+  }
+
+  _introFade(sec) {
+    const b = this.introBus;
+    if (!b) return;
+    this.introBus = null;
+    if (b.gain.cancelAndHoldAtTime) b.gain.cancelAndHoldAtTime(this.ctx.currentTime); else b.gain.cancelScheduledValues(this.ctx.currentTime);
+    b.gain.setTargetAtTime(0, this.ctx.currentTime, sec / 3);
+    setTimeout(() => b.disconnect(), sec * 1000 + 300);
+  }
+
   /* ------------------------------------------------------------ per frame */
   /** rooms: state kamar dari main.js (status, tripped, amp, limit) */
   update(dt, rooms, limit) {
@@ -321,16 +475,17 @@ export class SoundScape {
     const dRoad = Math.min(Math.abs(cam.z - 10.2), Math.abs(cam.x + 14));
     const high = clamp((cam.y - 8) / 45, 0, 1);
     const set = (g, v) => g.gain.setTargetAtTime(v, now, 0.5);
-    set(this.bus.city, 0.018 + 0.035 * clamp(14 / (dRoad + 8), 0, 1) + 0.015 * high);   // dengung kota: pelan, latar saja
-    set(this.bus.wind, 0.012 + 0.05 * high);
-    set(this.bus.birds, night ? 0 : 0.05 * (1 - high * 0.6));
-    set(this.bus.night, night ? 0.05 * (1 - high * 0.5) : 0);
+    const D = this.duck;
+    set(this.bus.city, D * (0.018 + 0.035 * clamp(14 / (dRoad + 8), 0, 1) + 0.015 * high));   // dengung kota: pelan, latar saja
+    set(this.bus.wind, D * (0.012 + 0.05 * high));
+    set(this.bus.birds, night ? 0 : D * 0.05 * (1 - high * 0.6));
+    set(this.bus.night, night ? D * 0.05 * (1 - high * 0.5) : 0);
 
     // mesin: nada & volume mengikuti kecepatan (idle saat berhenti)
     for (const v of this.vehicles) {
       const k = clamp(v.c.speed / v.c.vmax, 0, 1);
       v.a.setPlaybackRate(v.base * (0.62 + 0.6 * k));
-      v.a.gain.gain.setTargetAtTime((v.c.moto ? 0.32 : 0.38) * (0.45 + 0.55 * k), now, 0.15);
+      v.a.gain.gain.setTargetAtTime(D * (v.c.moto ? 0.32 : 0.38) * (0.45 + 0.55 * k), now, 0.15);
     }
     // kipas mengikuti putaran
     for (const [id, a] of Object.entries(this.fans)) {
