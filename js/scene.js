@@ -908,7 +908,9 @@ export class KosScene {
       box(2.8, 5, 2.8, wallM, mx, 2.5, mz, m);
       box(3.1, 0.35, 3.1, greenM, mx, 5.1, mz, m);
       cyl(0.95, 1.15, 17, wallM, mx, 13.75, mz, m, 8);
-      for (const y of [11, 17]) cyl(1.08, 1.08, 0.3, greenM, mx, y, mz, m, 8);
+      // cincin hijau mengikuti jari-jari batang yang mengecil ke atas (1.15 di y 5.25 -> 0.95 di y 22.25) + 0.08,
+      // supaya tidak tenggelam di dalam batang (z-fighting)
+      for (const y of [11, 17]) { const r = 1.15 - ((y - 5.25) / 17) * 0.2 + 0.08; cyl(r, r, 0.3, greenM, mx, y, mz, m, 8); }
       cyl(1.75, 1.35, 0.45, trimM, mx, 22.4, mz, m, 12);                          // balkon
       for (let i = 0; i < 12; i++) {
         const a = (i / 12) * Math.PI * 2;
