@@ -746,7 +746,8 @@ export class KosScene {
   /* ---------------------------------------------------------- SPBU Pertamina */
   /*
    * SPBU di lahan kosong timur jalan samping (x -9.4 .. 7.5, z 22.5 .. 37.5), di belakang deretan gedung
-   * seberang kos. Menghadap jalan samping (barat): jalan masuk di z ≈ 25.5, keluar di z ≈ 34.
+   * seberang kos. Menghadap jalan samping (barat): jalan masuk di z ≈ 25.5, keluar di z ≈ 34; tiang nama di
+   * sudut barat laut (dekat jalan masuk), terpisah dari kanopi.
    * Gaya SPBU Pertamina terbaru: kanopi merah tebal berstrip lampu putih + plafon berlampu sorot, dispenser
    * merah-putih, papan nomor di tiang, tiang nama putih berpanel harga merah, dan kios minimarket di belakang.
    */
@@ -818,7 +819,7 @@ export class KosScene {
     });
 
     // kanopi merah tebal + strip lampu putih di tepi bawah + plafon putih berlampu sorot bulat
-    const CH = 1.05, CX0 = -8.0, CX1 = 2.0, CZ0 = 24.4, CZ1 = 35.6;
+    const CH = 1.05, CX0 = -8.0, CX1 = 2.0, CZ0 = 25.5, CZ1 = 35.6;   // dimulai 2.5 m dari tiang nama
     const ccx = (CX0 + CX1) / 2, ccz = (CZ0 + CZ1) / 2, cw = CX1 - CX0, cd = CZ1 - CZ0;
     const canopy = new THREE.Mesh(new THREE.BoxGeometry(cw, CH, cd), [red, red, M(0xe5e7eb), white, red, red]);
     canopy.position.set(ccx, CY + 0.12 + CH / 2, ccz); canopy.castShadow = true; g.add(canopy);
@@ -829,9 +830,9 @@ export class KosScene {
     const downM = new THREE.MeshStandardMaterial({ color: 0xffffff, emissive: 0xfff8e7, emissiveIntensity: 0.35, toneMapped: false });
     this.signMats.push(downM);
     const disc = new THREE.CircleGeometry(0.16, 16);
-    for (let ix = 0; ix < 5; ix++) for (let iz = 0; iz < 6; iz++) {
+    for (let ix = 0; ix < 5; ix++) for (let iz = 0; iz < 5; iz++) {
       const m = new THREE.Mesh(disc, downM); m.rotation.x = Math.PI / 2;
-      m.position.set(CX0 + 1 + ix * (cw - 2) / 4, CY - 0.005, CZ0 + 1 + iz * (cd - 2) / 5); g.add(m);
+      m.position.set(CX0 + 1 + ix * (cw - 2) / 4, CY - 0.005, CZ0 + 1 + iz * (cd - 2) / 4); g.add(m);
     }
     // tulisan PERTAMINA putih + emblem di lis merah (sisi jalan, utara, selatan)
     const fasciaTex = canvasTex(1024, 128, (x2, w, h) => {
@@ -867,14 +868,14 @@ export class KosScene {
       x2.fillStyle = "#1f2937"; x2.fillRect(14, 652, w - 28, 50);
     });
     const pylonM = glowMatTex(pylonTex);
-    const PX = -8.2, PZ = 36.8, PH = 8.0, PW = 2.2, PD = 0.6, PB = 1.0;
+    const PX = -8.15, PZ = 23.05, PH = 8.0, PW = 2.2, PD = 0.6, PB = 1.0;   // sudut barat laut, berdiri terpisah dari kanopi
     box(PW + 0.25, PB, PD + 0.2, M(0xa8a29e), PX, PB / 2, PZ, g);                            // alas beton
     box(PW, PH, PD, white, PX, PB + PH / 2, PZ, g);
     for (const sz of [-1, 1]) {
       const p = new THREE.Mesh(new THREE.PlaneGeometry(PW - 0.06, PH - 0.06), pylonM);
       p.rotation.y = sz < 0 ? Math.PI : 0; p.position.set(PX, PB + PH / 2, PZ + sz * (PD / 2 + 0.005)); g.add(p);
     }
-    for (const sx of [-1, 1]) box(0.02, PH * 0.44, PD, red, PX + sx * (PW / 2 + 0.01), PB + PH * 0.53, PZ, g);   // sisi merah panel harga
+    for (const sx of [-1, 1]) box(0.01, PH * 0.44, PD - 0.02, red, PX + sx * (PW / 2 + 0.003), PB + PH * 0.53, PZ, g);   // sisi merah panel harga
     box(PW + 0.08, 0.08, PD + 0.08, dark, PX, PB + PH + 0.04, PZ, g);
     sphere(0.1, new THREE.MeshStandardMaterial({ color: 0xff3030, emissive: 0xff2020, emissiveIntensity: 1.5, toneMapped: false }), PX + PW / 2 - 0.15, PB + PH + 0.2, PZ, g, 10);
 
