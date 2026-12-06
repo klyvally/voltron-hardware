@@ -437,6 +437,7 @@ export class KosScene {
       building(x, 18.5, 6.8, 6, h, c);
     }
     this._campus(tex);
+    this._spbu();
 
     // mobil: patuh lampu lalu lintas & menjaga jarak
     const carCols = [0xdc2626, 0x2563eb, 0xf5f5f4, 0x16a34a, 0x111827, 0xeab308, 0x7c3aed];
@@ -680,19 +681,20 @@ export class KosScene {
       if (c !== null) parkedCar(s, X(-23.4), 18.65 + i * 2.5, i % 2 ? Math.PI : 0, c);
     });
 
-    // ---- menara utama (± 9 lantai): fasad kaca biru di depan, logo PENS di pojok atas
+    // ---- menara utama (± 9 lantai): dilihat dari jalan, fasad kaca biru di KIRI dan pilar abu-abu
+    //      polos di KANAN dengan logo PENS di puncaknya (sesuai foto). Menghadap -z, jadi kanan penonton = -x.
     const TX = X(-33), TZ = 32, TW = 9, TD = 9, TH = 30, FRONT = TZ - TD / 2;
     block(-33, TZ, TW, TD, TH, white);
     const glass = facade(0x4f8fd0, 5, TH, { metalness: 0.35, roughness: 0.25 });
-    box(5.2, TH - 1.5, 0.4, glass, TX - 1.3, (TH - 1.5) / 2 + 0.6, FRONT - 0.15, s);
+    box(5.2, TH - 1.5, 0.4, glass, TX + 1.3, (TH - 1.5) / 2 + 0.6, FRONT - 0.15, s);
     box(TW + 0.4, 0.5, TD + 0.4, M(0xd6d3cd), TX, TH + 0.25, TZ, s);
-    box(5, 2.4, 5, M(0xe5e7eb), TX - 0.5, TH + 1.7, TZ + 0.5, s);
-    box(3.0, 3.0, 0.12, M(0xf8fafc), TX + 2.85, TH - 2.6, FRONT - 0.06, s);     // panel putih di belakang logo
+    box(5, 2.4, 5, M(0xe5e7eb), TX + 0.5, TH + 1.7, TZ + 0.5, s);
+    box(3.3, TH, 0.3, M(0xd9dcdf, { roughness: 0.6 }), TX - 2.9, TH / 2, FRONT - 0.1, s);   // pilar abu-abu kanan
     const logoMat = new THREE.MeshStandardMaterial({ map: logoTex, transparent: true, alphaTest: 0.05,
       emissive: 0xffffff, emissiveMap: logoTex, emissiveIntensity: 0 });
     this.windowMats.push(logoMat);                                              // logo ikut menyala saat malam
-    const logo = new THREE.Mesh(new THREE.PlaneGeometry(2.7, 2.7), logoMat);
-    logo.rotation.y = Math.PI; logo.position.set(TX + 2.85, TH - 2.6, FRONT - 0.13); s.add(logo);
+    const logo = new THREE.Mesh(new THREE.PlaneGeometry(2.6, 2.6), logoMat);
+    logo.rotation.y = Math.PI; logo.position.set(TX - 2.9, TH - 2.0, FRONT - 0.27); s.add(logo);
     box(8, 0.25, 3.2, M(0xe5e7eb), TX, 3.6, FRONT - 1.6, s);                  // kanopi lobi
     for (const x of [TX - 3.6, TX + 3.6]) box(0.25, 3.6, 0.25, M(0xd6d3cd), x, 1.8, FRONT - 3.0, s);
 
@@ -739,12 +741,141 @@ export class KosScene {
       if (!free(X(x), z)) continue;
       tree(x, z, 0.85 + rand() * 0.5); placed++;
     }
+  }
 
-    // ---- label 3D
-    const el = document.createElement("div");
-    el.className = "room-label campus";
-    el.innerHTML = "<b>KAMPUS PENS</b><span>Politeknik Elektronika Negeri Surabaya</span>";
-    const label = new CSS2DObject(el); label.position.set(TX, TH + 4.5, TZ); s.add(label);
+  /* ---------------------------------------------------------- SPBU Pertamina */
+  /*
+   * SPBU di lahan kosong timur jalan samping (x -9.4 .. 7.5, z 22.5 .. 37.5), di belakang deretan gedung
+   * seberang kos. Menghadap jalan samping (barat): jalan masuk di z ≈ 25.5, keluar di z ≈ 34.
+   * Kanopi putih berlis biru-hijau-merah, 2 pulau pompa, tiang nama, dan kios minimarket di belakang.
+   */
+  _spbu() {
+    const s = this.scene;
+    const g = new THREE.Group(); s.add(g);
+    const RED = 0xe31e24, BLUE = 0x0066b3, GREEN = 0x7ab929;
+    const concrete = M(0xb3b6bb), white = M(0xf8fafc), asphalt = M(0x2f333a);
+    const red = M(RED), blue = M(BLUE), green = M(GREEN), dark = M(0x1f2937);
+    const canvasTex = (w, h, draw) => {
+      const c = document.createElement("canvas"); c.width = w; c.height = h;
+      draw(c.getContext("2d"), w, h);
+      const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4;
+      return t;
+    };
+    // emblem sederhana: tiga bilah miring biru-hijau-merah
+    const emblem = (x2, x, y, sz) => {
+      [[BLUE, 0], [GREEN, 1], [RED, 2]].forEach(([c, i]) => {
+        x2.fillStyle = "#" + c.toString(16).padStart(6, "0");
+        const ox = x + i * sz * 0.36;
+        x2.beginPath(); x2.moveTo(ox + sz * 0.18, y); x2.lineTo(ox + sz * 0.42, y); x2.lineTo(ox + sz * 0.24, y + sz); x2.lineTo(ox, y + sz); x2.closePath(); x2.fill();
+      });
+    };
+
+    // lantai beton, garis tepi, dan jalan masuk/keluar memotong trotoar
+    plane(16.9, 15, concrete, -0.95, 0.013, 30, g);
+    for (const [z0, z1] of [[24.0, 27.2], [32.6, 35.8]]) plane(1.62, z1 - z0, asphalt, -10.2, 0.125, (z0 + z1) / 2, g);
+    const arrow = M(0xf8fafc);
+    plane(0.2, 1.6, arrow, -7.6, 0.02, 25.6, g); plane(0.2, 1.6, arrow, -7.6, 0.02, 34.2, g);
+
+    // pulau pompa + dispenser
+    const bumper = M(0xfacc15);
+    const dispenser = (x, z, label) => {
+      const d = new THREE.Group(); d.position.set(x, 0.18, z); g.add(d);
+      box(0.55, 0.25, 0.95, blue, 0, 0.125, 0, d);
+      box(0.5, 1.35, 0.9, white, 0, 0.92, 0, d);
+      box(0.52, 0.28, 0.92, red, 0, 1.73, 0, d);
+      for (const sx of [-1, 1]) {
+        box(0.01, 0.3, 0.4, M(0x0f172a), sx * 0.26, 1.2, 0, d);                         // layar angka
+        box(0.06, 0.18, 0.08, dark, sx * 0.28, 0.85, 0.3, d);                           // nozzle
+        const tex = canvasTex(128, 48, (x2, w, h) => {
+          x2.fillStyle = label[1]; x2.fillRect(0, 0, w, h);
+          x2.fillStyle = "#fff"; x2.font = "bold 24px sans-serif"; x2.textAlign = "center"; x2.textBaseline = "middle"; x2.fillText(label[0], w / 2, h / 2 + 1);
+        });
+        const p = new THREE.Mesh(new THREE.PlaneGeometry(0.62, 0.23), M(0xffffff, { map: tex }));
+        p.rotation.y = sx * Math.PI / 2; p.position.set(sx * 0.255, 0.6, 0); d.add(p);
+      }
+    };
+    for (const [ix, labels] of [[-5.2, [["PERTALITE", "#16a34a"], ["PERTAMAX", "#1d4ed8"]]], [-0.8, [["PERTAMAX", "#1d4ed8"], ["DEXLITE", "#0f766e"]]]]) {
+      box(1.1, 0.18, 6.4, M(0xd4d4d8), ix, 0.09, 30, g);
+      for (const z of [26.85, 33.15]) box(1.12, 0.2, 0.12, bumper, ix, 0.1, z, g);
+      dispenser(ix, 28.9, labels[0]); dispenser(ix, 31.1, labels[1]);
+    }
+
+    // kanopi: tiang di pulau pompa, atap datar putih, lis biru + strip hijau/merah, plafon menyala
+    const CY = 5.0, CH = 0.75, CX0 = -8.0, CX1 = 2.0, CZ0 = 24.6, CZ1 = 35.4;
+    const ccx = (CX0 + CX1) / 2, ccz = (CZ0 + CZ1) / 2, cw = CX1 - CX0, cd = CZ1 - CZ0;
+    for (const ix of [-5.2, -0.8]) for (const z of [27.4, 32.6]) box(0.32, CY, 0.32, white, ix, CY / 2, z, g);
+    box(cw, CH, cd, white, ccx, CY + CH / 2, ccz, g);
+    box(cw + 0.04, 0.16, cd + 0.04, blue, ccx, CY + 0.08, ccz, g);
+    box(cw + 0.05, 0.08, cd + 0.05, green, ccx, CY + 0.2, ccz, g);
+    box(cw + 0.06, 0.06, cd + 0.06, red, ccx, CY + 0.27, ccz, g);
+    const ceilM = new THREE.MeshStandardMaterial({ color: 0xffffff, emissive: 0xffffff, emissiveIntensity: 0.35, toneMapped: false });
+    this.signMats = [...(this.signMats || []), ceilM];
+    for (const x of [ccx - 2.5, ccx + 2.5]) for (const z of [ccz - 3, ccz, ccz + 3]) {
+      const p = new THREE.Mesh(new THREE.PlaneGeometry(1.6, 0.5), ceilM); p.rotation.x = Math.PI / 2; p.position.set(x, CY - 0.01, z); g.add(p);
+    }
+    // tulisan di lis kanopi (sisi jalan samping, sisi utara & selatan)
+    const fasciaTex = canvasTex(1024, 96, (x2, w, h) => {
+      x2.fillStyle = "#ffffff"; x2.fillRect(0, 0, w, h);
+      emblem(x2, w / 2 - 290, 14, 68);
+      x2.fillStyle = "#" + RED.toString(16); x2.font = "bold 64px sans-serif"; x2.textBaseline = "middle"; x2.fillText("PERTAMINA", w / 2 - 170, h / 2 + 2);
+    });
+    const fasciaM = new THREE.MeshStandardMaterial({ map: fasciaTex, emissive: 0xffffff, emissiveMap: fasciaTex, emissiveIntensity: 0.35, toneMapped: false });
+    this.signMats.push(fasciaM);
+    const west = new THREE.Mesh(new THREE.PlaneGeometry(cd * 0.8, CH * 0.62), fasciaM);
+    west.rotation.y = -Math.PI / 2; west.position.set(CX0 - 0.01, CY + CH * 0.6, ccz); g.add(west);
+    for (const sz of [-1, 1]) {
+      const f = new THREE.Mesh(new THREE.PlaneGeometry(cw * 0.8, CH * 0.62), fasciaM);
+      f.rotation.y = sz < 0 ? Math.PI : 0; f.position.set(ccx, CY + CH * 0.6, sz < 0 ? CZ0 - 0.01 : CZ1 + 0.01); g.add(f);
+    }
+    if (!this.lite) {
+      const l = new THREE.PointLight(0xf8fbff, 0, 14, 1.4); l.position.set(ccx, CY - 0.6, ccz); g.add(l);
+      (this.streetLights = this.streetLights || []).push(l);
+    }
+
+    // tiang nama SPBU di sudut dekat jalan (dua sisi, menghadap utara & selatan)
+    const pylonTex = canvasTex(256, 768, (x2, w, h) => {
+      x2.fillStyle = "#ffffff"; x2.fillRect(0, 0, w, h);
+      emblem(x2, 56, 28, 120);
+      x2.fillStyle = "#" + RED.toString(16); x2.font = "bold 40px sans-serif"; x2.textAlign = "center"; x2.fillText("PERTAMINA", w / 2, 200);
+      x2.fillStyle = "#0f172a"; x2.font = "bold 30px sans-serif"; x2.fillText("SPBU", w / 2, 248);
+      [["PERTALITE", "#16a34a"], ["PERTAMAX", "#1d4ed8"], ["PERTAMAX TURBO", "#dc2626"], ["DEXLITE", "#0f766e"]].forEach(([t, c], i) => {
+        const y = 290 + i * 96;
+        x2.fillStyle = c; x2.fillRect(20, y, w - 40, 76);
+        x2.fillStyle = "#fff"; x2.font = `bold ${t.length > 10 ? 24 : 30}px sans-serif`; x2.fillText(t, w / 2, y + 48);
+      });
+      x2.fillStyle = "#" + BLUE.toString(16); x2.fillRect(0, h - 70, w, 70);
+      x2.fillStyle = "#fff"; x2.font = "bold 28px sans-serif"; x2.fillText("BUKA 24 JAM", w / 2, h - 26);
+    });
+    const pylonM = new THREE.MeshStandardMaterial({ map: pylonTex, emissive: 0xffffff, emissiveMap: pylonTex, emissiveIntensity: 0.35, toneMapped: false });
+    this.signMats.push(pylonM);
+    const PX = -8.2, PZ = 36.8, PH = 6.6, PW = 2.0;
+    box(PW + 0.2, 0.4, 0.6, M(0x9ca3af), PX, 0.2, PZ, g);
+    box(PW, PH, 0.45, white, PX, PH / 2 + 0.4, PZ, g);
+    for (const sz of [-1, 1]) {
+      const p = new THREE.Mesh(new THREE.PlaneGeometry(PW - 0.12, PH - 0.3), pylonM);
+      p.rotation.y = sz < 0 ? Math.PI : 0; p.position.set(PX, PH / 2 + 0.4, PZ + sz * 0.231); g.add(p);
+    }
+
+    // kios minimarket + toilet di belakang
+    const KX = 5.6;
+    box(3.4, 3.2, 10, M(0xeef0f2), KX, 1.6, 30, g);
+    box(0.05, 2.0, 7.0, M(0x93c5fd, { metalness: 0.2, roughness: 0.1 }), KX - 1.72, 1.2, 29, g);   // kaca depan
+    box(0.08, 2.2, 0.9, dark, KX - 1.73, 1.1, 34.0, g);                                             // pintu toilet
+    box(4.0, 0.15, 10.6, M(0xd1d5db), KX - 0.3, 3.28, 30, g);                                       // atap datar
+    const shopTex = canvasTex(1024, 96, (x2, w, h) => {
+      x2.fillStyle = "#" + BLUE.toString(16); x2.fillRect(0, 0, w, h);
+      x2.fillStyle = "#fff"; x2.font = "bold 54px sans-serif"; x2.textAlign = "center"; x2.textBaseline = "middle";
+      x2.fillText("MINIMARKET · TOILET · MUSHOLA", w / 2, h / 2 + 2);
+    });
+    const shopM = new THREE.MeshStandardMaterial({ map: shopTex, emissive: 0xffffff, emissiveMap: shopTex, emissiveIntensity: 0.35, toneMapped: false });
+    this.signMats.push(shopM);
+    const sign = new THREE.Mesh(new THREE.PlaneGeometry(9.6, 0.6), shopM);
+    sign.rotation.y = -Math.PI / 2; sign.position.set(KX - 1.73, 2.75, 30); g.add(sign);
+
+    // kendaraan sedang mengisi BBM
+    parkedCar(g, -3.0, 30.2, Math.PI / 2, 0xf5f5f4);
+    parkedMoto(g, -6.5, 29.4, -Math.PI / 2, 0xdc2626);
+    g.traverse((o) => { if (o.isMesh && o.geometry.type === "BoxGeometry") { o.castShadow = true; o.receiveShadow = true; } });
   }
 
   /*
