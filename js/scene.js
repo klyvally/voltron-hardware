@@ -256,6 +256,7 @@ export class KosScene {
     for (const m of this.windowMats) m.emissiveIntensity = night ? 0.9 : 0;
     for (const m of this.signMats || []) m.emissiveIntensity = night ? 0.9 : 0.35;
     for (const m of this.streetBulbs) m.emissiveIntensity = night ? 2.2 : 0.1;
+    for (const l of this.porchLights || []) l.intensity = night ? 4 : 0;
     for (const c of this.cars) c.lightMat.emissiveIntensity = night ? 2 : 0.2;
   }
 
@@ -898,7 +899,82 @@ export class KosScene {
     railRun(-7.42, -6.25);          // celah pintu masuk selasar x -6.25 .. -4.95 (segaris gerbang)
     railRun(-4.95, 7.42);
     box(1.3, 0.1, 0.35, slab, -5.6, 0.05, 4.47, g);   // anak tangga ke selasar
+    this._porchLamps(g);
+    this._facade(g);
     this._roof(g);
+  }
+
+  /*
+   * Lampu teras/selasar: dekorasi saja, TIDAK dihitung ke daya kamar mana pun (bukan beban slave).
+   * Menempel di ujung dinding sekat depan tiap kamar + satu di dinding barat dekat pintu masuk;
+   * menyala saat mode malam.
+   */
+  _porchLamps(parent) {
+    this.porchLights = [];
+    const body = M(0x1f2937, { metalness: 0.5, roughness: 0.45 });
+    const lamp = (x, z, rotY) => {
+      const g = new THREE.Group(); g.position.set(x, FLOOR_Y + 2.15, z); g.rotation.y = rotY; parent.add(g);
+      box(0.14, 0.26, 0.04, body, 0, 0, 0.02, g);                              // dudukan di dinding
+      box(0.035, 0.035, 0.16, body, 0, 0.07, 0.11, g);                         // lengan
+      const cap = new THREE.Mesh(new THREE.ConeGeometry(0.13, 0.09, 4), body);  // tudung lentera
+      cap.position.set(0, 0.17, 0.24); cap.rotation.y = Math.PI / 4; g.add(cap);
+      const bm = new THREE.MeshStandardMaterial({ color: 0xffe7b0, emissive: 0xffc46b, emissiveIntensity: 0, roughness: 0.3, toneMapped: false });
+      box(0.15, 0.2, 0.15, bm, 0, 0.03, 0.24, g);                              // kaca lentera
+      for (const [dx, dz] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) box(0.015, 0.2, 0.015, body, dx * 0.075, 0.03, 0.24 + dz * 0.075, g);
+      box(0.17, 0.025, 0.17, body, 0, -0.08, 0.24, g);                         // alas
+      this.streetBulbs.push(bm);
+      if (!this.lite) {                                                        // HP: cukup kacanya yang menyala
+        const l = new THREE.PointLight(0xffc98a, 0, 6.5, 1.5);
+        l.position.set(0, 0, 0.45); g.add(l);
+        this.porchLights.push(l);
+      }
+      g.userData = { room: 0, key: "teras", name: "Lampu teras" };
+      this.pickables.push(g);
+    };
+    for (const x of [-2.5, 2.5, 7.42]) lamp(x, 1.075, 0);   // ujung sekat kamar 1|2, 2|3, dan dinding timur
+    lamp(-7.425, 3.45, Math.PI / 2);                         // dinding barat dekat tangga masuk
+  }
+
+  /*
+   * Dinding depan kamar bagian atas + jendela + daun pintu. Hanya tampil bersama atap (tombol ⌂ Atap):
+   * saat atap dibuka, dinding depan tetap terpotong setinggi 1 m supaya isi kamar terlihat.
+   */
+  _facade(parent) {
+    const g = this.facade = new THREE.Group(); parent.add(g);
+    const wallM = M(0xe9e4da), frameM = M(0x7c5a3a), doorM = M(0x8b5a2b, { roughness: 0.6 }), panelM = M(0x7a4d24, { roughness: 0.6 });
+    const metal = M(0xd4d4d8, { metalness: 0.8, roughness: 0.3 });
+    const glassM = new THREE.MeshStandardMaterial({ color: 0xa7d3ee, metalness: 0.1, roughness: 0.08, transparent: true, opacity: 0.32 });
+    glassM.userData.baseOpacity = 0.32;
+    const Z = 1, Y = FLOOR_Y;
+    const wall = (x0, x1, y0, y1) => box(x1 - x0, y1 - y0, T, wallM, (x0 + x1) / 2, Y + (y0 + y1) / 2, Z, g);
+    for (const [i, cx] of [-5, 0, 5].entries()) {
+      const wx0 = cx - 1.6, wx1 = cx + 0.2, wy0 = 1.0, wy1 = 2.2;       // jendela
+      const dx0 = cx + 0.95, dx1 = cx + 1.85;                            // kusen pintu (sudah ada, setinggi 2.1)
+      wall(cx - 2.5, wx0, 1.0, H);
+      wall(wx1, dx0, 1.0, H);
+      wall(wx0, wx1, wy1, H);
+      wall(dx0, dx1, 2.1, H);
+      wall(dx1, cx + 2.5, 1.0, H);
+      // jendela: ambang, kusen, kaca, dan palang tengah (kedua sisi dinding)
+      const wcx = (wx0 + wx1) / 2, wcy = Y + (wy0 + wy1) / 2, ww = wx1 - wx0, wh = wy1 - wy0;
+      box(ww + 0.12, 0.05, 0.26, frameM, wcx, Y + wy0 + 0.025, Z, g);
+      box(ww, 0.06, 0.18, frameM, wcx, Y + wy1 - 0.03, Z, g);
+      for (const x of [wx0 + 0.03, wcx, wx1 - 0.03]) box(0.06, wh, 0.18, frameM, x, wcy, Z, g);
+      box(ww - 0.06, 0.04, 0.1, frameM, wcx, wcy + 0.12, Z, g);
+      box(ww - 0.1, wh - 0.1, 0.02, glassM, wcx, wcy, Z, g);
+      // daun pintu tertutup + panel + gagang + nomor kamar
+      const dcx = (dx0 + dx1) / 2;
+      box(dx1 - dx0 - 0.08, 2.04, 0.045, doorM, dcx, Y + 1.02, Z, g);
+      for (const py of [0.55, 1.45]) for (const s of [-1, 1]) box(0.6, 0.62, 0.012, panelM, dcx, Y + py, Z + s * 0.028, g);
+      for (const s of [-1, 1]) box(0.03, 0.12, 0.05, metal, dx1 - 0.15, Y + 1.0, Z + s * 0.045, g);
+      const c = document.createElement("canvas"); c.width = 64; c.height = 40;
+      const x2 = c.getContext("2d");
+      x2.fillStyle = "#f8fafc"; x2.fillRect(0, 0, 64, 40);
+      x2.fillStyle = "#1f2937"; x2.font = "bold 30px sans-serif"; x2.textAlign = "center"; x2.textBaseline = "middle";
+      x2.fillText(String(i + 1), 32, 22);
+      const tex = new THREE.CanvasTexture(c); tex.colorSpace = THREE.SRGBColorSpace;
+      box(0.16, 0.1, 0.012, M(0xffffff, { map: tex }), dcx, Y + 1.72, Z + 0.03, g);
+    }
   }
 
   /*
@@ -937,7 +1013,8 @@ export class KosScene {
     capAlong(P(-r, RH, 0), P(r, RH, 0));
     for (const [cx, cz, rx] of [[-W / 2, -D / 2, -r], [W / 2, -D / 2, r], [W / 2, D / 2, r], [-W / 2, D / 2, -r]]) capAlong(P(cx, 0, cz), P(rx, RH, 0));
     g.traverse((o) => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; } });
-    this.roofMats = [...new Set((() => { const out = []; g.traverse((o) => { if (o.isMesh) out.push(o.material); }); return out; })())];
+    // dinding depan, jendela & pintu ikut memudar bersama atap
+    this.roofMats = [...new Set((() => { const out = []; for (const grp of [g, this.facade]) grp.traverse((o) => { if (o.isMesh) out.push(o.material); }); return out; })())];
     this.roofAlpha = this.roofTarget = 0;
     this._applyRoofAlpha();
   }
@@ -946,9 +1023,12 @@ export class KosScene {
     const a = this.roofAlpha, fading = a < 0.999;
     this.roof.visible = a > 0.001;
     this.roof.position.y = (1 - a) * (1 - a) * 2.5;           // terangkat saat dibuka
+    this.facade.visible = a > 0.001;                          // dinding depan tidak terangkat, cukup memudar
     for (const m of this.roofMats) {
-      if (m.transparent !== fading) { m.transparent = fading; m.needsUpdate = true; }
-      m.opacity = a; m.depthWrite = !fading;
+      const base = m.userData.baseOpacity ?? 1;               // kaca jendela tetap tembus pandang
+      const tr = fading || base < 1;
+      if (m.transparent !== tr) { m.transparent = tr; m.needsUpdate = true; }
+      m.opacity = a * base; m.depthWrite = !tr;
     }
   }
 

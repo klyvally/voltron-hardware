@@ -646,6 +646,8 @@ function bindScene() {
       const on = (state.mode === "live" ? r.visOn : r.on).has(hit.key);
       text += `<br>${APP[hit.key].watt} W · ${on ? "ON" : "OFF"}`;
       text += state.mode === "sim" ? "<br><small>klik untuk ON/OFF</small>" : "<br><small>estimasi dari daya terukur</small>";
+    } else if (hit.key === "teras") {
+      text += `<br>${state.night ? "menyala" : "mati (siang)"}<br><small>dekorasi, tidak dihitung ke daya kamar</small>`;
     } else if (hit.key === "lemari") {
       text += "<br><small>furnitur, tidak memakai listrik</small>";
     } else if (hit.key === "slave") {
