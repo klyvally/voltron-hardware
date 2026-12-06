@@ -747,8 +747,8 @@ export class KosScene {
   /* ---------------------------------------------------------- Masjid */
   /*
    * Masjid besar di lahan kosong utara jalan depan, seberang kampus PENS (tapak x -76 .. -35.6, z -28 .. 4.7).
-   * Ruang salat 20 x 20 m berkubah hijau + 4 kubah kecil di sudut, mihrab menonjol di barat (arah kiblat),
-   * serambi berpilar di timur, 2 menara ±30 m di sisi timur, gapura bernama di jalan depan, parkir di selatan.
+   * Ruang salat ±16 x 16 m (skala K = 0.8) berkubah hijau + 4 kubah kecil di sudut, mihrab menonjol di barat (arah kiblat),
+   * serambi berpilar di timur, 2 menara ±24 m di sisi timur, gapura bernama di jalan depan, parkir di selatan.
    * Malam: jendela menyala hangat, kubah & dinding tersorot lembut, lampu menara & papan nama menyala.
    */
   _masjid() {
@@ -823,12 +823,20 @@ export class KosScene {
     box(7.6, 1.0, 0.5, greenM, -46, 4.0, 4.7, g);
     const sign = new THREE.Mesh(new THREE.PlaneGeometry(7.2, 0.9), signM); sign.position.set(-46, 4.0, 4.96); g.add(sign);
 
+    // bangunan diperkecil (K) terhadap titik tengahnya; tapak, pagar, gapura & kendaraan tetap skala asli
+    const K = 0.8;
+    const pivot = (x, z) => {
+      const p = new THREE.Group(); p.position.set(x, 0, z); p.scale.setScalar(K); g.add(p);
+      const q = new THREE.Group(); q.position.set(-x, 0, -z); p.add(q); return q;
+    };
+    const b = pivot(HX, HZ);
+
     // ---- ruang salat
-    box(HW + 1.2, 0.45, HW + 1.2, floorM, HX, 0.225, HZ, g);                         // lantai bertangga
-    box(HW, HH, HW, wallM, HX, HH / 2 + 0.45, HZ, g);
-    box(HW + 0.6, 0.35, HW + 0.6, greenM, HX, HH - 0.2, HZ, g);                     // list hijau
-    box(HW + 1.0, 0.5, HW + 1.0, trimM, HX, HH + 0.6, HZ, g);                       // lis atap
-    for (const [dx, dz] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) box(1.1, HH + 0.6, 1.1, trimM, HX + dx * HW / 2, (HH + 0.6) / 2 + 0.45, HZ + dz * HW / 2, g);   // pilar sudut
+    box(HW + 1.2, 0.45, HW + 1.2, floorM, HX, 0.225, HZ, b);                         // lantai bertangga
+    box(HW, HH, HW, wallM, HX, HH / 2 + 0.45, HZ, b);
+    box(HW + 0.6, 0.35, HW + 0.6, greenM, HX, HH - 0.2, HZ, b);                     // list hijau
+    box(HW + 1.0, 0.5, HW + 1.0, trimM, HX, HH + 0.6, HZ, b);                       // lis atap
+    for (const [dx, dz] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) box(1.1, HH + 0.6, 1.1, trimM, HX + dx * HW / 2, (HH + 0.6) / 2 + 0.45, HZ + dz * HW / 2, b);   // pilar sudut
 
     // jendela & pintu lengkung per sisi (grup diputar: +z lokal = arah luar dinding)
     const archShape = (w, h) => {
@@ -839,7 +847,7 @@ export class KosScene {
     };
     const face = (rotY, nx, nz) => {
       const f = new THREE.Group(); f.rotation.y = rotY;
-      f.position.set(HX + nx * (HW / 2 + 0.02), 0.45, HZ + nz * (HW / 2 + 0.02)); g.add(f); return f;
+      f.position.set(HX + nx * (HW / 2 + 0.02), 0.45, HZ + nz * (HW / 2 + 0.02)); b.add(f); return f;
     };
     const winLow = archShape(1.3, 3.0), winHigh = archShape(0.9, 1.6), doorG = archShape(2.0, 3.6);
     const frameLow = archShape(1.6, 3.3), frameDoor = archShape(2.4, 3.9);
@@ -860,60 +868,61 @@ export class KosScene {
     }
 
     // mihrab menonjol ke barat (kiblat)
-    box(3.2, 6.2, 2.6, wallM, HX - HW / 2 - 1.3, 3.55, HZ, g);
-    box(3.6, 0.3, 3.0, greenM, HX - HW / 2 - 1.3, 6.8, HZ, g);
-    halfDome(1.4, domeM, HX - HW / 2 - 1.3, 6.95, HZ, g, 1.15, 20);
-    finial(HX - HW / 2 - 1.3, 8.5, HZ, 0.7, g);
+    box(3.2, 6.2, 2.6, wallM, HX - HW / 2 - 1.3, 3.55, HZ, b);
+    box(3.6, 0.3, 3.0, greenM, HX - HW / 2 - 1.3, 6.8, HZ, b);
+    halfDome(1.4, domeM, HX - HW / 2 - 1.3, 6.95, HZ, b, 1.15, 20);
+    finial(HX - HW / 2 - 1.3, 8.5, HZ, 0.7, b);
 
     // kubah utama di atas drum berjendela + 4 kubah kecil di sudut atap
     const roofY = HH + 0.85;
-    cyl(6.4, 6.6, 0.4, trimM, HX, roofY + 0.2, HZ, g, 40);
-    cyl(6.0, 6.0, 2.2, wallM, HX, roofY + 1.5, HZ, g, 40);
+    cyl(6.4, 6.6, 0.4, trimM, HX, roofY + 0.2, HZ, b, 40);
+    cyl(6.0, 6.0, 2.2, wallM, HX, roofY + 1.5, HZ, b, 40);
     for (let i = 0; i < 16; i++) {                                                  // jendela drum
       const a = (i / 16) * Math.PI * 2, w = new THREE.Mesh(winHigh, winM);
-      w.position.set(HX + Math.sin(a) * 6.02, roofY + 0.75, HZ + Math.cos(a) * 6.02); w.rotation.y = a; g.add(w);
+      w.position.set(HX + Math.sin(a) * 6.02, roofY + 0.75, HZ + Math.cos(a) * 6.02); w.rotation.y = a; b.add(w);
     }
-    cyl(6.25, 6.25, 0.35, greenM, HX, roofY + 2.7, HZ, g, 40);
-    halfDome(6.0, domeM, HX, roofY + 2.85, HZ, g, 1.15, 40);
-    finial(HX, roofY + 2.85 + 6.9, HZ, 1.6, g);
+    cyl(6.25, 6.25, 0.35, greenM, HX, roofY + 2.7, HZ, b, 40);
+    halfDome(6.0, domeM, HX, roofY + 2.85, HZ, b, 1.15, 40);
+    finial(HX, roofY + 2.85 + 6.9, HZ, 1.6, b);
     for (const [dx, dz] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) {
       const cx = HX + dx * 8.3, cz = HZ + dz * 8.3;
-      cyl(1.25, 1.25, 1.3, wallM, cx, roofY + 0.65, cz, g, 16);
-      cyl(1.4, 1.4, 0.2, greenM, cx, roofY + 1.35, cz, g, 16);
-      halfDome(1.25, domeM, cx, roofY + 1.45, cz, g, 1.2, 18);
-      finial(cx, roofY + 1.45 + 1.5, cz, 0.6, g);
+      cyl(1.25, 1.25, 1.3, wallM, cx, roofY + 0.65, cz, b, 16);
+      cyl(1.4, 1.4, 0.2, greenM, cx, roofY + 1.35, cz, b, 16);
+      halfDome(1.25, domeM, cx, roofY + 1.45, cz, b, 1.2, 18);
+      finial(cx, roofY + 1.45 + 1.5, cz, 0.6, b);
     }
 
     // ---- serambi timur: lantai, 6 pilar, atap datar berlis hijau
     const PX0 = HX + HW / 2, PD = 4.6, PXc = PX0 + PD / 2;
-    box(PD, 0.45, HW + 0.6, floorM, PXc, 0.225, HZ, g);
-    for (let i = 0; i < 6; i++) cyl(0.26, 0.3, 4.6, trimM, PX0 + PD - 0.5, 2.75, HZ - HW / 2 + 0.6 + (i * (HW - 1.2)) / 5, g, 12);
-    box(PD + 0.3, 0.45, HW + 0.9, wallM, PXc, 5.28, HZ, g);
-    box(0.3, 0.5, HW + 0.9, greenM, PX0 + PD + 0.15, 5.1, HZ, g);
+    box(PD, 0.45, HW + 0.6, floorM, PXc, 0.225, HZ, b);
+    for (let i = 0; i < 6; i++) cyl(0.26, 0.3, 4.6, trimM, PX0 + PD - 0.5, 2.75, HZ - HW / 2 + 0.6 + (i * (HW - 1.2)) / 5, b, 12);
+    box(PD + 0.3, 0.45, HW + 0.9, wallM, PXc, 5.28, HZ, b);
+    box(0.3, 0.5, HW + 0.9, greenM, PX0 + PD + 0.15, 5.1, HZ, b);
     for (const dz of [-1, 1]) {                                                    // tangga depan serambi
-      for (let k = 0; k < 2; k++) box(0.5, 0.15 * (k + 1), 3, floorM, PX0 + PD + 0.25 + (1 - k) * 0.5, 0.075 * (k + 1), HZ + dz * 5, g);
+      for (let k = 0; k < 2; k++) box(0.5, 0.15 * (k + 1), 3, floorM, PX0 + PD + 0.25 + (1 - k) * 0.5, 0.075 * (k + 1), HZ + dz * 5, b);
     }
 
     // ---- 2 menara di sisi timur (dekat gapura & di utara)
     const minaret = (mx, mz) => {
-      box(2.8, 5, 2.8, wallM, mx, 2.5, mz, g);
-      box(3.1, 0.35, 3.1, greenM, mx, 5.1, mz, g);
-      cyl(0.95, 1.15, 17, wallM, mx, 13.75, mz, g, 8);
-      for (const y of [11, 17]) cyl(1.08, 1.08, 0.3, greenM, mx, y, mz, g, 8);
-      cyl(1.75, 1.35, 0.45, trimM, mx, 22.4, mz, g, 12);                          // balkon
+      const m = pivot(mx, mz);
+      box(2.8, 5, 2.8, wallM, mx, 2.5, mz, m);
+      box(3.1, 0.35, 3.1, greenM, mx, 5.1, mz, m);
+      cyl(0.95, 1.15, 17, wallM, mx, 13.75, mz, m, 8);
+      for (const y of [11, 17]) cyl(1.08, 1.08, 0.3, greenM, mx, y, mz, m, 8);
+      cyl(1.75, 1.35, 0.45, trimM, mx, 22.4, mz, m, 12);                          // balkon
       for (let i = 0; i < 12; i++) {
         const a = (i / 12) * Math.PI * 2;
-        box(0.06, 0.7, 0.06, rail, mx + Math.cos(a) * 1.65, 22.95, mz + Math.sin(a) * 1.65, g);
+        box(0.06, 0.7, 0.06, rail, mx + Math.cos(a) * 1.65, 22.95, mz + Math.sin(a) * 1.65, m);
       }
       const ring = new THREE.Mesh(new THREE.TorusGeometry(1.65, 0.05, 6, 24), rail);
-      ring.rotation.x = Math.PI / 2; ring.position.set(mx, 23.3, mz); g.add(ring);
-      cyl(0.75, 0.85, 3.6, wallM, mx, 24.4, mz, g, 8);
+      ring.rotation.x = Math.PI / 2; ring.position.set(mx, 23.3, mz); m.add(ring);
+      cyl(0.75, 0.85, 3.6, wallM, mx, 24.4, mz, m, 8);
       const lampM = new THREE.MeshStandardMaterial({ color: 0xe6fff2, emissive: 0x7dffc0, emissiveIntensity: 0, toneMapped: false });
-      cyl(0.8, 0.8, 0.25, lampM, mx, 25.9, mz, g, 8);
+      cyl(0.8, 0.8, 0.25, lampM, mx, 25.9, mz, m, 8);
       this.streetBulbs.push(lampM);
       const cone = shadowed(new THREE.Mesh(new THREE.ConeGeometry(1.0, 3.4, 8), domeM));
-      cone.position.set(mx, 27.9, mz); g.add(cone);
-      finial(mx, 29.5, mz, 0.9, g);
+      cone.position.set(mx, 27.9, mz); m.add(cone);
+      finial(mx, 29.5, mz, 0.9, m);
     };
     minaret(-38.6, 1.6); minaret(-38.6, -24.2);
 
