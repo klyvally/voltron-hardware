@@ -321,8 +321,8 @@ export class SoundScape {
     const dRoad = Math.min(Math.abs(cam.z - 10.2), Math.abs(cam.x + 14));
     const high = clamp((cam.y - 8) / 45, 0, 1);
     const set = (g, v) => g.gain.setTargetAtTime(v, now, 0.5);
-    set(this.bus.city, 0.05 + 0.09 * clamp(14 / (dRoad + 8), 0, 1) + 0.04 * high);
-    set(this.bus.wind, 0.025 + 0.09 * high);
+    set(this.bus.city, 0.018 + 0.035 * clamp(14 / (dRoad + 8), 0, 1) + 0.015 * high);   // dengung kota: pelan, latar saja
+    set(this.bus.wind, 0.012 + 0.05 * high);
     set(this.bus.birds, night ? 0 : 0.05 * (1 - high * 0.6));
     set(this.bus.night, night ? 0.05 * (1 - high * 0.5) : 0);
 
@@ -341,7 +341,7 @@ export class SoundScape {
     // dengung panel master ~ total arus terhadap batas
     if (this.hum) {
       const total = rooms.reduce((s, r) => s + (r.tripped ? 0 : r.amp), 0);
-      this.hum.gain.gain.setTargetAtTime(0.05 + 0.25 * clamp(total / Math.max(0.5, limit * 3), 0, 1), now, 0.3);
+      this.hum.gain.gain.setTargetAtTime(0.012 + 0.07 * clamp(total / Math.max(0.5, limit * 3), 0, 1), now, 0.3);
     }
 
     // suara acak
