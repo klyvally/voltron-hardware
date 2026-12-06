@@ -480,15 +480,18 @@ export class KosScene {
       const k = mi++;
       parkedMoto(g, 0, 0, 0, motoCols[k % motoCols.length], false);
       const shirt = M(shirtCols[k % shirtCols.length]), pants = M(0x1f2937), skin = M(0xc68642);
-      const torso = box(0.26, 0.46, 0.36, shirt, -0.18, 1.11, 0, g); torso.rotation.z = -0.3;
-      sphere(0.135, M(helmCols[k % helmCols.length], { metalness: 0.2, roughness: 0.35 }), -0.08, 1.47, 0, g, 14);   // helm
-      box(0.05, 0.09, 0.2, M(0x0f172a, { roughness: 0.2 }), 0.05, 1.46, 0, g);                                    // kaca helm
+      // pengendara seukuran pejalan kaki dewasa (badan 0.42 m lebar, torso 0.6 m, kepala r 0.15 + helm);
+      // duduk di jok (y 0.82), condong ke depan 0.3 rad, tangan di setang, kaki di pijakan
+      const torso = box(0.24, 0.6, 0.42, shirt, -0.11, 1.15, 0, g); torso.rotation.z = -0.3;
+      sphere(0.075, skin, 0.0, 1.47, 0, g, 10);                                                                   // leher
+      sphere(0.165, M(helmCols[k % helmCols.length], { metalness: 0.2, roughness: 0.35 }), 0.02, 1.63, 0, g, 16);  // helm
+      box(0.06, 0.11, 0.24, M(0x0f172a, { roughness: 0.2 }), 0.17, 1.61, 0, g);                                    // kaca helm
       for (const sz of [-1, 1]) {
-        const arm = box(0.6, 0.075, 0.075, shirt, 0.18, 1.13, sz * 0.22, g); arm.rotation.z = -0.39;               // lengan ke setang
-        sphere(0.04, skin, 0.46, 1.03, sz * 0.27, g, 8);                                                            // tangan
-        box(0.37, 0.13, 0.13, pants, -0.06, 0.89, sz * 0.13, g);                                                   // paha
-        box(0.11, 0.46, 0.11, pants, 0.135, 0.65, sz * 0.15, g);                                                   // betis
-        box(0.16, 0.06, 0.09, M(0x111111), 0.17, 0.44, sz * 0.15, g);                                              // sepatu
+        const arm = box(0.62, 0.1, 0.1, shirt, 0.22, 1.21, sz * 0.25, g); arm.rotation.z = -0.667;                 // lengan ke setang
+        sphere(0.055, skin, 0.47, 1.03, sz * 0.28, g, 8);                                                           // tangan
+        box(0.42, 0.15, 0.15, pants, -0.01, 0.87, sz * 0.13, g);                                                   // paha
+        box(0.14, 0.44, 0.14, pants, 0.19, 0.64, sz * 0.16, g);                                                    // betis
+        box(0.25, 0.07, 0.13, M(0x111111), 0.23, 0.44, sz * 0.16, g);                                              // sepatu
       }
       const lightMat = new THREE.MeshStandardMaterial({ color: 0xfff7d6, emissive: 0xfff2c0, emissiveIntensity: 0, toneMapped: false });
       box(0.03, 0.09, 0.15, lightMat, 0.67, 0.93, 0, g);
@@ -545,7 +548,7 @@ export class KosScene {
       sphere(0.15, skin, 0, 1.66, 0, g, 12);
       const h = sphere(0.155, hair, 0, 1.71, -0.02, g, 12); h.scale.set(1, 0.7, 1);
       if (i % 3 === 0) box(0.3, 0.36, 0.12, M(0x374151), 0, 1.18, -0.18, g);          // tas punggung
-      g.scale.setScalar(0.95 + rand() * 0.12);
+      g.scale.setScalar(0.9 + rand() * 0.1);                 // tinggi ±1.67–1.86 m
       // panjang total untuk menyebar posisi awal
       const seg = [];
       for (let k = 0; k < pts.length - 1; k++) seg.push(Math.hypot(pts[k + 1].x - pts[k].x, pts[k + 1].z - pts[k].z));
