@@ -307,139 +307,126 @@ export class SoundScape {
 
   /* ---------------------------------------------------------- musik intro */
   /*
-   * Musik pengantar ±20.5 dtk, mengikuti animasi kamera (scene.playIntro):
-   *   0 – 9 dtk   pad hangat C mayor yang perlahan "terbuka" + desir naik; bunyi "power-up" + arpeggio saat judul VOLTRON muncul
-   *   2 dtk ~     denyut bas 120 BPM (seperti detak listrik); hi-hat masuk saat kamera mendekati kos (5.4 dtk)
-   *   9.2 dtk     whoosh saat kamera menukik ke orbit; 10.1 dtk akor F → Am → G + arpeggio bergema selama orbit 360°
-   *   akhir       introEnd(): akor C + dentum + kilau & percik "listrik menyala" saat kamera tiba di tampilan awal
+   * Musik pengantar ±20.5 dtk, mengikuti animasi kamera (scene.playIntro). Volumenya dibuat RATA:
+   *   - pad 4 suara yang terus berbunyi; saat ganti akor nadanya meluncur (bukan memudar-muncul), C → F → Am → G
+   *   - filter pad membuka pelan di 9 dtk pertama, lalu tetap
+   *   - denyut bas 120 BPM bervolume tetap; hi-hat halus mulai 5.5 dtk; arpeggio bergema selama orbit
+   *   - selama intro suara kota & kendaraan diredam kuat (kamera terbang rendah melewati jalan)
+   * Penutup (introEnd): lonceng lembut naik (C–G–C–E) di atas akor hangat, tanpa dentum.
    * offset: detik intro yang sudah lewat (suara dinyalakan di tengah intro).
    */
   introStart(offset = 0) {
     if (!this._ok()) return;
     this._introFade(0.05);
     const ctx = this.ctx, now = ctx.currentTime, t0 = now + 0.05 - offset;
-    // (tanpa compressor: DynamicsCompressor Web Audio menambah "makeup gain" otomatis → bisa pecah)
-    const bus = ctx.createGain(); bus.gain.value = 0; bus.gain.setTargetAtTime(1.3, now, 0.35);
+    const bus = ctx.createGain(); bus.gain.value = 0; bus.gain.setTargetAtTime(0.9, now, 0.5);
     bus.connect(this.out);
     const echo = ctx.createDelay(1); echo.delayTime.value = 0.375;
-    const fb = ctx.createGain(); fb.gain.value = 0.38;
-    const echoLp = this._biquad("lowpass", 2800, 0.5);
-    echo.connect(echoLp).connect(fb).connect(echo); echoLp.connect(bus);
-    this.introBus = bus; this.duck = 0.3;
+    const fb = ctx.createGain(); fb.gain.value = 0.3;
+    const echoLp = this._biquad("lowpass", 2600, 0.5);
+    const echoOut = ctx.createGain(); echoOut.gain.value = 0.6;
+    echo.connect(echoLp).connect(fb).connect(echo); echoLp.connect(echoOut).connect(bus);
+    this.introBus = bus; this.duck = 0.12;
     const T = (s) => t0 + s;
     const ahead = (s) => T(s) >= now - 0.01;
+    const END = 26;                                           // pad bertahan sampai introEnd memudarkannya
 
-    // ---- pad akor (2 saw sedikit fals per nada → hangat & lebar)
-    const CHORDS = [
-      [0, 10.4, [130.81, 196.0, 246.94, 329.63], true],    // Cmaj7, filter membuka
-      [10.1, 14.3, [174.61, 220.0, 261.63, 329.63]],        // Fmaj7
-      [14.0, 17.3, [110.0, 220.0, 261.63, 329.63]],         // Am7
-      [17.0, 27, [98.0, 196.0, 246.94, 293.66]],            // G (bertahan sampai akhir intro)
-    ];
-    for (const [a, b, notes, open] of CHORDS) {
-      if (!ahead(b)) continue;
-      const s = Math.max(T(a), now), e = T(b);
-      const lp = this._biquad("lowpass", open ? 320 : 1700, 0.7);
-      if (open) { lp.frequency.setValueAtTime(320, T(0)); lp.frequency.exponentialRampToValueAtTime(2200, T(9)); }
-      const g = ctx.createGain();
-      g.gain.setValueAtTime(0, s);
-      const lvl = open ? 0.05 : 0.038;
-      g.gain.linearRampToValueAtTime(lvl, s + (open ? 2.5 : 0.6));
-      g.gain.setValueAtTime(lvl, Math.max(s + 0.7, e - 0.5));
-      g.gain.linearRampToValueAtTime(0, e);
-      lp.connect(g).connect(bus);
-      for (const f of notes) for (const det of [-7, 7]) {
-        const o = ctx.createOscillator(); o.type = "sawtooth"; o.frequency.value = f; o.detune.value = det;
-        o.connect(lp); o.start(s); o.stop(e + 0.05);
+    // ---- pad: 4 suara × 2 saw fals tipis, nada meluncur di pergantian akor
+    const CHORDS = [[0, [130.81, 196.0, 246.94, 329.63]],      // Cmaj7
+      [10.1, [174.61, 220.0, 261.63, 329.63]],                 // Fmaj7
+      [14.0, [110.0, 220.0, 261.63, 329.63]],                  // Am7
+      [17.0, [98.0, 196.0, 246.94, 293.66]]];                  // G
+    const chordAt = (s) => CHORDS.reduce((c, k) => (s >= k[0] ? k : c), CHORDS[0])[1];
+    const padLp = this._biquad("lowpass", 1800, 0.6);
+    if (ahead(0)) { padLp.frequency.setValueAtTime(320, T(0)); padLp.frequency.exponentialRampToValueAtTime(1800, T(9)); }
+    const padG = ctx.createGain();
+    padG.gain.value = 0;
+    padG.gain.setValueAtTime(0, now);
+    padG.gain.linearRampToValueAtTime(0.042, now + (offset > 0.5 ? 0.8 : 2.5));
+    padLp.connect(padG).connect(bus);
+    const start = chordAt(Math.max(0, offset));
+    for (let v = 0; v < 4; v++) for (const det of [-6, 6]) {
+      const o = ctx.createOscillator(); o.type = "sawtooth"; o.detune.value = det;
+      o.frequency.setValueAtTime(start[v], now);
+      for (const [a, notes] of CHORDS) if (a > 0 && ahead(a)) {
+        o.frequency.setValueAtTime(chordAt(a - 0.01)[v], T(a) - 0.12);
+        o.frequency.linearRampToValueAtTime(notes[v], T(a) + 0.12);
       }
+      o.connect(padLp); o.start(now); o.stop(T(END));
     }
 
-    // ---- desir naik di awal & whoosh saat menukik ke orbit
-    const sweep = (a, dur, f0, f1, peak) => {
-      if (!ahead(a + dur)) return;
+    // ---- satu desir lembut di awal
+    if (ahead(3)) {
       const src = ctx.createBufferSource(); src.buffer = this.pink;
-      const bp = this._biquad("bandpass", f0, 1.1);
-      bp.frequency.setValueAtTime(f0, T(a)); bp.frequency.exponentialRampToValueAtTime(f1, T(a + dur));
-      const g = ctx.createGain(); g.gain.setValueAtTime(0, T(a));
-      g.gain.linearRampToValueAtTime(peak, T(a + dur * 0.7)); g.gain.linearRampToValueAtTime(0, T(a + dur));
-      src.connect(bp).connect(g).connect(bus); src.start(Math.max(T(a), now), Math.random()); src.stop(T(a + dur) + 0.05);
-    };
-    sweep(0, 3.2, 250, 3200, 0.35);
-    sweep(8.4, 1.9, 500, 4200, 0.45);
-
-    // ---- "power-up" + arpeggio saat judul muncul
-    if (ahead(0.4)) {
-      const o = ctx.createOscillator(); o.frequency.setValueAtTime(180, T(0.4)); o.frequency.exponentialRampToValueAtTime(1400, T(1.1));
-      const g = ctx.createGain(); this._env(g, T(0.4), 0.07, 0.05, 0.4, 0.35);
-      o.connect(g).connect(bus); g.connect(echo); o.start(T(0.4)); o.stop(T(1.3));
+      const bp = this._biquad("bandpass", 300, 0.9);
+      bp.frequency.setValueAtTime(300, T(0)); bp.frequency.exponentialRampToValueAtTime(2400, T(3));
+      const g = ctx.createGain(); g.gain.value = 0; g.gain.setValueAtTime(0, T(0));
+      g.gain.linearRampToValueAtTime(0.12, T(2)); g.gain.linearRampToValueAtTime(0, T(3.2));
+      src.connect(bp).connect(g).connect(bus); src.start(Math.max(T(0), now), Math.random()); src.stop(T(3.3));
     }
+
+    // ---- nada naik + arpeggio kecil saat judul muncul
     const pluck = (s, f, peak, dur = 0.45) => {
       if (!ahead(s)) return;
       const o = ctx.createOscillator(); o.type = "triangle"; o.frequency.value = f;
       const g = ctx.createGain(); this._env(g, T(s), peak, 0.004, 0.02, dur);
       o.connect(g); g.connect(bus); g.connect(echo); o.start(T(s)); o.stop(T(s) + dur + 0.1);
     };
-    [523.25, 659.25, 783.99, 1046.5].forEach((f, i) => pluck(1.0 + i * 0.1, f, 0.07, 0.6));
+    [523.25, 659.25, 783.99, 1046.5].forEach((f, i) => pluck(1.0 + i * 0.1, f, 0.05, 0.6));
 
-    // ---- denyut bas 120 BPM (akar akor), makin tegas setelah 4 ketukan
+    // ---- denyut bas 120 BPM (akar akor), volume tetap (masuk halus di 2 ketukan pertama)
     const ROOT = (s) => (s < 10.1 ? 65.41 : s < 14 ? 87.31 : s < 17 ? 55.0 : 49.0);
     for (let s = 2; s < 20.3; s += 0.5) {
       if (!ahead(s)) continue;
       const f = ROOT(s), o = ctx.createOscillator();
-      o.frequency.setValueAtTime(f * 2.2, T(s)); o.frequency.exponentialRampToValueAtTime(f, T(s) + 0.06);
-      const g = ctx.createGain(); this._env(g, T(s), s < 4 ? 0.12 : 0.22, 0.005, 0.05, 0.3);
+      o.frequency.setValueAtTime(f * 2, T(s)); o.frequency.exponentialRampToValueAtTime(f, T(s) + 0.06);
+      const g = ctx.createGain(); this._env(g, T(s), s < 3 ? 0.08 + (s - 2) * 0.08 : 0.16, 0.006, 0.05, 0.3);
       o.connect(g).connect(bus); o.start(T(s)); o.stop(T(s) + 0.45);
     }
-    // ---- hi-hat (seperdelapan, aksen di ketukan lemah) mulai kamera mendekati kos
-    for (let s = 5.5; s < 20.3; s += 0.25) {
-      if (!ahead(s)) continue;
-      const off = Math.round((s - 5.5) / 0.25) % 2 === 1;
-      this._burst(bus, T(s), off ? 0.06 : 0.035, off ? 0.07 : 0.04, this._biquad("highpass", 7500, 0.7));
-    }
+    // ---- hi-hat halus (seperdelapan, rata)
+    for (let s = 5.5; s < 20.3; s += 0.25) if (ahead(s)) this._burst(bus, T(s), 0.04, 0.035, this._biquad("highpass", 8000, 0.7));
     // ---- arpeggio bergema selama orbit
     const ARP = (s) => (s < 14 ? [349.23, 440, 523.25, 659.25] : s < 17 ? [440, 523.25, 659.25, 880] : [392, 493.88, 587.33, 783.99]);
     const PAT = [0, 1, 2, 3, 2, 1, 2, 3];
     let k = 0;
-    for (let s = 10.1; s < 20.2; s += 0.25, k++) pluck(s, ARP(s)[PAT[k % PAT.length]], 0.035, 0.35);
+    for (let s = 10.1; s < 20.2; s += 0.25, k++) pluck(s, ARP(s)[PAT[k % PAT.length]], 0.03, 0.35);
 
     // cadangan: bila introEnd tidak terpanggil, tutup sendiri
     clearTimeout(this._introTimer);
     this._introTimer = setTimeout(() => this.introEnd(true), (T(24) - now) * 1000);
   }
 
-  /** skipped: intro dilewati (musik memudar cepat) atau selesai (akor penutup "listrik menyala") */
+  /** skipped: intro dilewati (musik memudar cepat) atau selesai (penutup lonceng lembut) */
   introEnd(skipped) {
     clearTimeout(this._introTimer);
     if (!this.introBus) { this.duck = 1; return; }
-    this._introFade(skipped ? 0.5 : 0.35);
+    this._introFade(skipped ? 0.5 : 1.8);                   // selesai: pad memudar pelan di bawah lonceng
     this.duck = 1;
     if (skipped || !this._ok()) return;
-    const ctx = this.ctx, t = ctx.currentTime + 0.02;
-    const bus = ctx.createGain(); bus.gain.value = 1.0; bus.connect(this.out);
-    const echo = ctx.createDelay(1); echo.delayTime.value = 0.3;
-    const fb = ctx.createGain(); fb.gain.value = 0.4;
-    echo.connect(fb).connect(echo); echo.connect(bus);
-    // akor C lebar, meluruh 4.5 dtk
-    const lp = this._biquad("lowpass", 3200, 0.6);
-    lp.frequency.setValueAtTime(3200, t); lp.frequency.exponentialRampToValueAtTime(700, t + 4.5);
-    const g = ctx.createGain(); this._env(g, t, 0.028, 0.02, 0.4, 4);
-    lp.connect(g).connect(bus);
-    for (const f of [65.41, 130.81, 196.0, 261.63, 329.63, 392.0, 523.25]) for (const det of [-6, 6]) {
-      const o = ctx.createOscillator(); o.type = "sawtooth"; o.frequency.value = f; o.detune.value = det;
-      o.connect(lp); o.start(t); o.stop(t + 4.6);
+    const ctx = this.ctx, t = ctx.currentTime + 0.03;
+    const bus = ctx.createGain(); bus.gain.value = 1; bus.connect(this.out);
+    const echo = ctx.createDelay(1); echo.delayTime.value = 0.28;
+    const fb = ctx.createGain(); fb.gain.value = 0.25;
+    const echoOut = ctx.createGain(); echoOut.gain.value = 0.5;
+    echo.connect(fb).connect(echo); echo.connect(echoOut).connect(bus);
+    // akor hangat (segitiga) yang mengembang pelan lalu meluruh
+    const warm = ctx.createGain(); warm.gain.value = 0;
+    warm.gain.setValueAtTime(0, t); warm.gain.linearRampToValueAtTime(0.022, t + 0.4); warm.gain.exponentialRampToValueAtTime(0.0001, t + 3.6);
+    const wlp = this._biquad("lowpass", 1400, 0.5); wlp.connect(warm).connect(bus);
+    for (const f of [130.81, 196.0, 261.63, 329.63]) {
+      const o = ctx.createOscillator(); o.type = "triangle"; o.frequency.value = f; o.connect(wlp); o.start(t); o.stop(t + 3.7);
     }
-    // dentum bawah
-    const boom = ctx.createOscillator(); boom.frequency.setValueAtTime(95, t); boom.frequency.exponentialRampToValueAtTime(38, t + 1.2);
-    const bg = ctx.createGain(); this._env(bg, t, 0.3, 0.005, 0.05, 1.3);
-    boom.connect(bg).connect(bus); boom.start(t); boom.stop(t + 1.5);
-    // kilau nada tinggi + percik listrik
-    [1046.5, 1567.98, 2093.0].forEach((f, i) => {
-      const o = ctx.createOscillator(); o.type = "triangle"; o.frequency.value = f;
-      const gg = ctx.createGain(); this._env(gg, t + 0.05 + i * 0.08, 0.04, 0.004, 0.05, 1.2);
-      o.connect(gg); gg.connect(bus); gg.connect(echo); o.start(t); o.stop(t + 2);
+    // lonceng naik C5 – G5 – C6 – E6 (nada dasar + parsial lonceng), lembut
+    [523.25, 783.99, 1046.5, 1318.51].forEach((f, i) => {
+      const s = t + 0.15 + i * 0.16;
+      const g = ctx.createGain(); this._env(g, s, 0.05 - i * 0.006, 0.006, 0.02, 2.2);
+      g.connect(bus); g.connect(echo);
+      for (const [m, a] of [[1, 1], [2.0, 0.25], [3.01, 0.08]]) {
+        const o = ctx.createOscillator(); o.frequency.value = f * m;
+        const pg = ctx.createGain(); pg.gain.value = a; o.connect(pg).connect(g); o.start(s); o.stop(s + 2.4);
+      }
     });
-    for (let i = 0; i < 7; i++) this._burst(bus, t + 0.03 + Math.random() * 0.45, 0.02, 0.12 * Math.random() + 0.05, this._biquad("bandpass", 2500 + Math.random() * 3000, 3));
-    setTimeout(() => bus.disconnect(), 6500);
+    setTimeout(() => bus.disconnect(), 5500);
   }
 
   _introFade(sec) {
