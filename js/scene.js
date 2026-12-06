@@ -438,6 +438,7 @@ export class KosScene {
     }
     this._campus(tex);
     this._spbu();
+    this._masjid();
 
     // mobil: patuh lampu lalu lintas & menjaga jarak
     const carCols = [0xdc2626, 0x2563eb, 0xf5f5f4, 0x16a34a, 0x111827, 0xeab308, 0x7c3aed];
@@ -741,6 +742,203 @@ export class KosScene {
       if (!free(X(x), z)) continue;
       tree(x, z, 0.85 + rand() * 0.5); placed++;
     }
+  }
+
+  /* ---------------------------------------------------------- Masjid */
+  /*
+   * Masjid besar di lahan kosong utara jalan depan, seberang kampus PENS (tapak x -76 .. -35.6, z -28 .. 4.7).
+   * Ruang salat 20 x 20 m berkubah hijau + 4 kubah kecil di sudut, mihrab menonjol di barat (arah kiblat),
+   * serambi berpilar di timur, 2 menara ±30 m di sisi timur, gapura bernama di jalan depan, parkir di selatan.
+   * Malam: jendela menyala hangat, kubah & dinding tersorot lembut, lampu menara & papan nama menyala.
+   */
+  _masjid() {
+    const s = this.scene;
+    const g = new THREE.Group(); s.add(g);
+    const HX = -60, HZ = -13, HW = 20, HH = 8;                 // ruang salat: x -70 .. -50, z -23 .. -3
+    const wallM = M(0xf4f1ea, { emissive: 0x3a352c, emissiveIntensity: 0 });   // tersorot saat malam
+    const domeM = M(0x1f8a5b, { roughness: 0.35, metalness: 0.25, emissive: 0x0d4a30, emissiveIntensity: 0 });
+    const greenM = M(0x166c47, { roughness: 0.5 });
+    const goldM = M(0xd4a52c, { metalness: 0.8, roughness: 0.3 });
+    const trimM = M(0xd9cfbd), floorM = M(0xd8d2c6), paving = M(0xc9c2b4), asphalt = M(0x3a3e45);
+    const grass = M(0x4f8a46), woodM = M(0x6b3f22, { roughness: 0.6 });
+    const winM = new THREE.MeshStandardMaterial({ color: 0x1d3b33, roughness: 0.2, metalness: 0.3, emissive: 0xffd08a, emissiveIntensity: 0 });
+    [wallM, domeM, winM].forEach((m) => this.windowMats.push(m));   // windowMats: emissive 0.9 saat malam
+
+    // ---- tapak: paving, rumput tepi, parkir aspal, jalan masuk memotong trotoar
+    plane(40.4, 32.7, paving, -55.8, 0.007, -11.65, g);
+    plane(4.6, 31.6, grass, -73.4, 0.009, -12.2, g);
+    plane(36, 3.2, grass, -55.8, 0.009, -26.2, g);
+    plane(22, 5.6, asphalt, -61, 0.011, 1.6, g);
+    for (let x = -71; x <= -51; x += 2.5) plane(0.08, 4.4, M(0xe5e7eb), x, 0.015, 1.6, g);
+    plane(8, 1.62, asphalt, -46, 0.125, 6.4, g);
+
+    // ---- pagar keliling (gapura di x -50 .. -42)
+    const wallFence = M(0xd6d3cd), rail = M(0x1f2937, { metalness: 0.4, roughness: 0.5 });
+    const fence = (x0, z0, x1, z1) => {
+      const len = Math.hypot(x1 - x0, z1 - z0), f = new THREE.Group();
+      f.position.set((x0 + x1) / 2, 0, (z0 + z1) / 2); f.rotation.y = -Math.atan2(z1 - z0, x1 - x0); g.add(f);
+      box(len, 0.55, 0.25, wallFence, 0, 0.28, 0, f);
+      box(len, 0.06, 0.06, rail, 0, 1.35, 0, f); box(len, 0.05, 0.05, rail, 0, 0.95, 0, f);
+      const n = Math.max(1, Math.round(len / 2.5));
+      for (let i = 0; i <= n; i++) box(0.3, 1.5, 0.3, wallFence, -len / 2 + (len * i) / n, 0.75, 0, f);
+    };
+    fence(-76, 4.7, -50.6, 4.7); fence(-41.4, 4.7, -35.6, 4.7);
+    fence(-35.6, 4.7, -35.6, -28); fence(-76, -28, -35.6, -28); fence(-76, -28, -76, 4.7);
+
+    // ---- gapura: 2 pilar berkubah kecil + balok bernama
+    const canvasTex = (w, h, draw) => {
+      const c = document.createElement("canvas"); c.width = w; c.height = h;
+      draw(c.getContext("2d"), w, h);
+      const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4;
+      return t;
+    };
+    const halfDome = (r, mat, x, y, z, parent, sy = 1, seg = 24) => {
+      const d = shadowed(new THREE.Mesh(new THREE.SphereGeometry(r, seg, Math.max(6, seg / 2), 0, Math.PI * 2, 0, Math.PI / 2), mat));
+      d.position.set(x, y, z); d.scale.y = sy; parent.add(d); return d;
+    };
+    const crescent = (x, y, z, sc, parent) => {
+      const c = new THREE.Mesh(new THREE.TorusGeometry(0.42 * sc, 0.07 * sc, 6, 18, Math.PI * 1.45), goldM);
+      c.position.set(x, y, z); c.rotation.z = -Math.PI * 1.225; parent.add(c);
+      const c2 = c.clone(); c2.rotation.y = Math.PI / 2; parent.add(c2);    // terlihat dari segala arah
+    };
+    const finial = (x, y, z, sc, parent) => {
+      cyl(0.05 * sc, 0.08 * sc, 0.9 * sc, goldM, x, y + 0.45 * sc, z, parent, 8);
+      sphere(0.2 * sc, goldM, x, y + 0.75 * sc, z, parent, 12);
+      crescent(x, y + 1.45 * sc, z, sc, parent);
+    };
+    for (const px of [-50.3, -41.7]) {
+      box(1.1, 4.6, 1.1, wallM, px, 2.3, 4.7, g);
+      box(1.4, 0.3, 1.4, trimM, px, 4.75, 4.7, g);
+      halfDome(0.6, domeM, px, 4.9, 4.7, g, 1.2, 16);
+      finial(px, 5.6, 4.7, 0.6, g);
+    }
+    const signTex = canvasTex(1024, 128, (x2, w, h) => {
+      x2.fillStyle = "#166c47"; x2.fillRect(0, 0, w, h);
+      x2.strokeStyle = "#d4a52c"; x2.lineWidth = 8; x2.strokeRect(8, 8, w - 16, h - 16);
+      x2.fillStyle = "#fff6d8"; x2.font = "bold 66px sans-serif"; x2.textAlign = "center"; x2.textBaseline = "middle";
+      x2.fillText("MASJID AL-IKHLAS", w / 2, h / 2 + 3);
+    });
+    const signM = new THREE.MeshStandardMaterial({ map: signTex, emissive: 0xffffff, emissiveMap: signTex, emissiveIntensity: 0.35, toneMapped: false });
+    this.signMats = [...(this.signMats || []), signM];
+    box(7.6, 1.0, 0.5, greenM, -46, 4.0, 4.7, g);
+    const sign = new THREE.Mesh(new THREE.PlaneGeometry(7.2, 0.9), signM); sign.position.set(-46, 4.0, 4.96); g.add(sign);
+
+    // ---- ruang salat
+    box(HW + 1.2, 0.45, HW + 1.2, floorM, HX, 0.225, HZ, g);                         // lantai bertangga
+    box(HW, HH, HW, wallM, HX, HH / 2 + 0.45, HZ, g);
+    box(HW + 0.6, 0.35, HW + 0.6, greenM, HX, HH - 0.2, HZ, g);                     // list hijau
+    box(HW + 1.0, 0.5, HW + 1.0, trimM, HX, HH + 0.6, HZ, g);                       // lis atap
+    for (const [dx, dz] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) box(1.1, HH + 0.6, 1.1, trimM, HX + dx * HW / 2, (HH + 0.6) / 2 + 0.45, HZ + dz * HW / 2, g);   // pilar sudut
+
+    // jendela & pintu lengkung per sisi (grup diputar: +z lokal = arah luar dinding)
+    const archShape = (w, h) => {
+      const sh = new THREE.Shape(), r = w / 2;
+      sh.moveTo(-r, 0); sh.lineTo(r, 0); sh.lineTo(r, h - r);
+      sh.absarc(0, h - r, r, 0, Math.PI, false); sh.lineTo(-r, 0);
+      return new THREE.ShapeGeometry(sh, 12);
+    };
+    const face = (rotY, nx, nz) => {
+      const f = new THREE.Group(); f.rotation.y = rotY;
+      f.position.set(HX + nx * (HW / 2 + 0.02), 0.45, HZ + nz * (HW / 2 + 0.02)); g.add(f); return f;
+    };
+    const winLow = archShape(1.3, 3.0), winHigh = archShape(0.9, 1.6), doorG = archShape(2.0, 3.6);
+    const frameLow = archShape(1.6, 3.3), frameDoor = archShape(2.4, 3.9);
+    const addArch = (geo, mat, x, y, parent, dz = 0) => { const m = new THREE.Mesh(geo, mat); m.position.set(x, y, dz); parent.add(m); return m; };
+    const sides = [[0, 0, 1], [Math.PI, 0, -1], [Math.PI / 2, 1, 0], [-Math.PI / 2, -1, 0]];   // selatan, utara, timur, barat
+    for (const [rotY, nx, nz] of sides) {
+      const f = face(rotY, nx, nz);
+      for (let i = -2; i <= 2; i++) {
+        const x = i * 3.4;
+        if (nx === -1 && i === 0) continue;                                        // tengah barat = mihrab
+        if (nx === 1 && Math.abs(i) <= 1) {                                         // timur: 3 pintu ke serambi
+          addArch(frameDoor, trimM, x, 0.0, f, 0.005); addArch(doorG, woodM, x, 0.0, f, 0.012);
+        } else {
+          addArch(frameLow, trimM, x, 1.0, f, 0.005); addArch(winLow, winM, x, 1.15, f, 0.012);
+        }
+        addArch(winHigh, winM, x, 5.0, f, 0.012);
+      }
+    }
+
+    // mihrab menonjol ke barat (kiblat)
+    box(3.2, 6.2, 2.6, wallM, HX - HW / 2 - 1.3, 3.55, HZ, g);
+    box(3.6, 0.3, 3.0, greenM, HX - HW / 2 - 1.3, 6.8, HZ, g);
+    halfDome(1.4, domeM, HX - HW / 2 - 1.3, 6.95, HZ, g, 1.15, 20);
+    finial(HX - HW / 2 - 1.3, 8.5, HZ, 0.7, g);
+
+    // kubah utama di atas drum berjendela + 4 kubah kecil di sudut atap
+    const roofY = HH + 0.85;
+    cyl(6.4, 6.6, 0.4, trimM, HX, roofY + 0.2, HZ, g, 40);
+    cyl(6.0, 6.0, 2.2, wallM, HX, roofY + 1.5, HZ, g, 40);
+    for (let i = 0; i < 16; i++) {                                                  // jendela drum
+      const a = (i / 16) * Math.PI * 2, w = new THREE.Mesh(winHigh, winM);
+      w.position.set(HX + Math.sin(a) * 6.02, roofY + 0.75, HZ + Math.cos(a) * 6.02); w.rotation.y = a; g.add(w);
+    }
+    cyl(6.25, 6.25, 0.35, greenM, HX, roofY + 2.7, HZ, g, 40);
+    halfDome(6.0, domeM, HX, roofY + 2.85, HZ, g, 1.15, 40);
+    finial(HX, roofY + 2.85 + 6.9, HZ, 1.6, g);
+    for (const [dx, dz] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) {
+      const cx = HX + dx * 8.3, cz = HZ + dz * 8.3;
+      cyl(1.25, 1.25, 1.3, wallM, cx, roofY + 0.65, cz, g, 16);
+      cyl(1.4, 1.4, 0.2, greenM, cx, roofY + 1.35, cz, g, 16);
+      halfDome(1.25, domeM, cx, roofY + 1.45, cz, g, 1.2, 18);
+      finial(cx, roofY + 1.45 + 1.5, cz, 0.6, g);
+    }
+
+    // ---- serambi timur: lantai, 6 pilar, atap datar berlis hijau
+    const PX0 = HX + HW / 2, PD = 4.6, PXc = PX0 + PD / 2;
+    box(PD, 0.45, HW + 0.6, floorM, PXc, 0.225, HZ, g);
+    for (let i = 0; i < 6; i++) cyl(0.26, 0.3, 4.6, trimM, PX0 + PD - 0.5, 2.75, HZ - HW / 2 + 0.6 + (i * (HW - 1.2)) / 5, g, 12);
+    box(PD + 0.3, 0.45, HW + 0.9, wallM, PXc, 5.28, HZ, g);
+    box(0.3, 0.5, HW + 0.9, greenM, PX0 + PD + 0.15, 5.1, HZ, g);
+    for (const dz of [-1, 1]) {                                                    // tangga depan serambi
+      for (let k = 0; k < 2; k++) box(0.5, 0.15 * (k + 1), 3, floorM, PX0 + PD + 0.25 + (1 - k) * 0.5, 0.075 * (k + 1), HZ + dz * 5, g);
+    }
+
+    // ---- 2 menara di sisi timur (dekat gapura & di utara)
+    const minaret = (mx, mz) => {
+      box(2.8, 5, 2.8, wallM, mx, 2.5, mz, g);
+      box(3.1, 0.35, 3.1, greenM, mx, 5.1, mz, g);
+      cyl(0.95, 1.15, 17, wallM, mx, 13.75, mz, g, 8);
+      for (const y of [11, 17]) cyl(1.08, 1.08, 0.3, greenM, mx, y, mz, g, 8);
+      cyl(1.75, 1.35, 0.45, trimM, mx, 22.4, mz, g, 12);                          // balkon
+      for (let i = 0; i < 12; i++) {
+        const a = (i / 12) * Math.PI * 2;
+        box(0.06, 0.7, 0.06, rail, mx + Math.cos(a) * 1.65, 22.95, mz + Math.sin(a) * 1.65, g);
+      }
+      const ring = new THREE.Mesh(new THREE.TorusGeometry(1.65, 0.05, 6, 24), rail);
+      ring.rotation.x = Math.PI / 2; ring.position.set(mx, 23.3, mz); g.add(ring);
+      cyl(0.75, 0.85, 3.6, wallM, mx, 24.4, mz, g, 8);
+      const lampM = new THREE.MeshStandardMaterial({ color: 0xe6fff2, emissive: 0x7dffc0, emissiveIntensity: 0, toneMapped: false });
+      cyl(0.8, 0.8, 0.25, lampM, mx, 25.9, mz, g, 8);
+      this.streetBulbs.push(lampM);
+      const cone = shadowed(new THREE.Mesh(new THREE.ConeGeometry(1.0, 3.4, 8), domeM));
+      cone.position.set(mx, 27.9, mz); g.add(cone);
+      finial(mx, 29.5, mz, 0.9, g);
+    };
+    minaret(-38.6, 1.6); minaret(-38.6, -24.2);
+
+    // ---- pepohonan tepi barat & utara, lampu halaman saat malam
+    const trunk = M(0x6b4a2f), crown = M(0x3f8a4e, { flatShading: true });
+    const tree = (x, z, sc) => {
+      cyl(0.16 * sc, 0.22 * sc, 2.2 * sc, trunk, x, 1.1 * sc, z, g, 6);
+      const c = shadowed(new THREE.Mesh(new THREE.IcosahedronGeometry(1.6 * sc, 1), crown));
+      c.position.set(x, 3.1 * sc, z); c.scale.y = 0.85; g.add(c);
+    };
+    for (const z of [-24, -19, -7, -1]) tree(-73.6, z, 0.95);   // sela di depan mihrab
+    for (let x = -66; x <= -42; x += 6) tree(x, -26.3, 0.9);
+    if (!this.lite) {
+      for (const [lx, lz] of [[-43, -8], [-43, -18], [-60, 0]]) {
+        const l = new THREE.PointLight(0xffe2b0, 0, 16, 1.5);
+        l.position.set(lx, 4.5, lz); g.add(l);
+        (this.streetLights = this.streetLights || []).push(l);
+      }
+    }
+
+    // ---- jamaah parkir: beberapa mobil & motor
+    parkedCar(g, -69.75, 1.7, Math.PI / 2, 0xf5f5f4);
+    parkedCar(g, -64.75, 1.7, Math.PI / 2, 0x111827);
+    parkedCar(g, -57.25, 1.7, -Math.PI / 2, 0x9ca3af);
+    [0x111827, 0xdc2626, 0x2563eb, 0xf5f5f4].forEach((c, i) => parkedMoto(g, -53.6 + i * 0.75, 2.2, Math.PI / 2, c));
   }
 
   /* ---------------------------------------------------------- SPBU Pertamina */
