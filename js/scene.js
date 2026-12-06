@@ -1818,6 +1818,7 @@ export class KosScene {
     v.relayLedMat = new THREE.MeshBasicMaterial({ color: 0x14532d, toneMapped: false });
     sphere(0.025, v.relayLedMat, 0.065, -0.13, 0.1, slave, 8);
     pick(slave, "slave", `Slave ${id} (kWh meter + relay)`);
+    v.slaveObj = slave;                                       // titik bunyi relay & buzzer (audio.js)
 
     // ---- kabel + partikel arus
     const i = id - 1;
@@ -1864,6 +1865,7 @@ export class KosScene {
       return m;
     });
     g.userData = { room: 0, key: "master", name: "Master (Arduino Mega + gateway MQTT)" };
+    this.masterObj = g;                                       // titik dengung listrik (audio.js)
     this.pickables.push(g);
     const el = document.createElement("div");
     el.className = "room-label master";

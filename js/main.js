@@ -10,6 +10,7 @@ import {
 import { EmqxClient, parseHwLine } from "./mqtt-emqx.js";
 import { KosScene, STATUS_HEX } from "./scene.js";
 import { MasterPanel } from "./master-panel.js";
+import { SoundScape } from "./audio.js";
 
 const $ = (s, el = document) => el.querySelector(s);
 const APP = Object.fromEntries(APPLIANCES.map((a) => [a.key, a]));
@@ -40,6 +41,7 @@ const state = {
   cards: store.get("v3d_cards", "1") === "1",
   labels: store.get("v3d_labels", "1") === "1",
   peds: store.get("v3d_peds", "0") === "1",
+  sound: store.get("v3d_sound", "0") === "1",
   roof: false,
   selected: null,
   broker: SESSION ? AUTH.brokerForSession(SESSION) : loadBrokerSettings(),
@@ -368,6 +370,7 @@ function toggleAppliance(id, key) {
   const r = rooms[id - 1];
   if (r.on.has(key)) r.on.delete(key); else r.on.add(key);
   log(id, "INFO", `${APP[key].name} ${r.on.has(key) ? "dinyalakan" : "dimatikan"} (${APP[key].watt} W)`);
+  sound.click(id, r.on.has(key));
   renderUI();
 }
 
@@ -616,6 +619,8 @@ function bindSettings() {
 
 /* ------------------------------------------------------------- scene */
 const scene = new KosScene($("#stage"));
+/* suasana suara (disintesis, tanpa file); baru berbunyi setelah ada interaksi pengguna */
+const sound = new SoundScape(scene);
 
 /* ------------------------------------------------------- panel MASTER */
 const connText = () => (USE_BROKER ? $("#connText").textContent : "simulasi, tanpa broker");
@@ -680,7 +685,7 @@ function bindScene() {
 }
 
 /* --------------------------------------------------------------- dock */
-let toggleCards = () => {}, toggleLabels = () => {}, togglePeds = () => {};
+let toggleCards = () => {}, toggleLabels = () => {}, togglePeds = () => {}, toggleSound = () => {};
 function bindDock() {
   for (const b of document.querySelectorAll("#modeSwitch button")) b.addEventListener("click", () => setMode(b.dataset.mode));
   const togglePress = (btn, on) => btn.setAttribute("aria-pressed", String(on));
@@ -715,6 +720,25 @@ function bindDock() {
   };
   $("#btnPeds").addEventListener("click", togglePeds);
   applyPeds();
+  // 🔊 suara: browser hanya mengizinkan audio setelah interaksi, jadi bila tersimpan "aktif"
+  // suara dinyalakan pada klik / tombol pertama.
+  const applySound = () => {
+    togglePress($("#btnSound"), state.sound);
+    $("#btnSound").firstChild.textContent = state.sound ? "🔊 " : "🔇 ";
+    if (state.sound) sound.enable().catch(() => {}); else sound.disable();
+  };
+  toggleSound = () => {
+    state.sound = !state.sound; store.set("v3d_sound", state.sound ? "1" : "0"); applySound();
+    toast(state.sound ? "Suara aktif: lalu lintas, burung/jangkrik, kipas, relay & buzzer slave" : "Suara dimatikan");
+  };
+  $("#btnSound").addEventListener("click", toggleSound);
+  togglePress($("#btnSound"), state.sound);
+  $("#btnSound").firstChild.textContent = state.sound ? "🔊 " : "🔇 ";
+  if (state.sound) {
+    const first = () => { removeEventListener("pointerdown", first, true); removeEventListener("keydown", first, true); if (state.sound) sound.enable().catch(() => {}); };
+    addEventListener("pointerdown", first, true); addEventListener("keydown", first, true);
+  }
+  document.addEventListener("visibilitychange", () => sound.pause(document.hidden));
   $("#btnCards").addEventListener("click", toggleCards);
   $("#btnLabels").addEventListener("click", toggleLabels);
   applyCards(); applyLabels();
@@ -751,6 +775,7 @@ function bindDock() {
     if (e.key === "s" || e.key === "S") toggleCards();
     if (e.key === "l" || e.key === "L") toggleLabels();
     if (e.key === "p" || e.key === "P") togglePeds();
+    if (e.key === "m" || e.key === "M") toggleSound();
   });
 }
 
@@ -821,6 +846,7 @@ scene.renderer.setAnimationLoop(() => {
   if (state.mode === "sim") updateSim(dt, simT); else updateLive(dt);
   for (const r of rooms) scene.updateRoom(r.id, Object.assign(sceneRoom, r, { limit: state.limit }), dt);
   scene.render(dt);
+  sound.update(dt, rooms, state.limit);
   uiAcc += dt;
   master.tick(Date.now());
   if (uiAcc > 0.2) { uiAcc = 0; renderUI(); master.render(); }
@@ -828,4 +854,4 @@ scene.renderer.setAnimationLoop(() => {
 
 /* Hook debug di console, mis.: voltron.ingest("S2,512,3.4,AMAN,OFF,221")
    atau voltron.ingest("COMM_OK:S1,V=220.1V,I=0.12A,ACT=OK") */
-window.voltron = { state, rooms, hw, ingest: ingestLine, mq, scene, selectRoom, master, openMaster, startIntro, skipIntro };
+window.voltron = { state, rooms, hw, ingest: ingestLine, mq, scene, sound, selectRoom, master, openMaster, startIntro, skipIntro };
