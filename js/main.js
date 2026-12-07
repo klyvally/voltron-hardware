@@ -11,6 +11,7 @@ import { EmqxClient, parseHwLine } from "./mqtt-emqx.js";
 import { KosScene, STATUS_HEX } from "./scene.js";
 import { MasterPanel } from "./master-panel.js";
 import { SoundScape } from "./audio.js";
+import { TenantView } from "./tenant-view.js";
 
 const $ = (s, el = document) => el.querySelector(s);
 const APP = Object.fromEntries(APPLIANCES.map((a) => [a.key, a]));
@@ -72,8 +73,10 @@ const rooms = [1, 2, 3].map((id) => ({
 
 /* ------------------------------------------------------------------ log */
 const logs = [];
+let tenantView = null;   // Demo Simulasi: panel kamar bergaya dashboard penghuni (dibuat setelah panel master)
 function log(roomId, level, msg) {
   logs.unshift({ time: new Date().toLocaleTimeString("id-ID"), roomId, level, msg });
+  if (tenantView && roomId) tenantView.addEvent(roomId, level, msg);
   if (logs.length > 80) logs.pop();
   renderLog();
 }
@@ -435,14 +438,27 @@ function selectRoom(id, fly = true) {
     $("#dSensor").textContent = ROOM_INFO[id].sensor;
     $("#dVar").value = r.extraAmp;
     $("#dVarOut").textContent = r.extraAmp.toFixed(2) + " A";
+    if (tenantView && d.dataset.room !== String(id)) { d.scrollTop = 0; tenantView.lastEventsKey = ""; }
+    d.dataset.room = id;
     d.hidden = false;
     if (fly) scene.flyToRoom(id);
   } else {
     d.hidden = true;
     if (fly) scene.flyHome();
   }
+  applyInset();
   renderUI();
 }
+
+/* Panel penghuni lebar di kanan: geser bingkai 3D supaya kamar yang di-zoom tidak tertutup. */
+function applyInset() {
+  const d = $("#drawer");
+  const wide = tenantView && state.selected && !d.hidden && innerWidth > 760;
+  // pusatkan kamar di celah antara kartu status (kiri) dan panel (kanan)
+  const cards = state.cards ? $("#roomCards").offsetWidth + 12 : 0;
+  scene.setInset(wide ? Math.max(0, d.offsetWidth + 12 - cards) : 0);
+}
+addEventListener("resize", () => applyInset());
 
 /* ------------------------------------------------- kartu kamar + laci */
 const dChips = new Map();
@@ -556,7 +572,12 @@ function renderUI() {
   }
 
   // laci kamar terpilih
-  if (state.selected) {
+  if (state.selected && tenantView) {
+    $("#drawer").dataset.status = rooms[state.selected - 1].status;
+    tenantView.render();
+    const shown = live ? rooms[state.selected - 1].visOn : rooms[state.selected - 1].on;
+    for (const [k, b] of dChips) { b.classList.toggle("on", shown.has(k)); b.disabled = live; }
+  } else if (state.selected) {
     const r = rooms[state.selected - 1];
     const waiting = r.status === "MENUNGGU DATA";
     $("#drawer").dataset.status = r.status;
@@ -625,6 +646,7 @@ const sound = new SoundScape(scene);
 /* ------------------------------------------------------- panel MASTER */
 const connText = () => (USE_BROKER ? $("#connText").textContent : "simulasi, tanpa broker");
 const master = new MasterPanel({ rooms, state, connText });
+if (DEMO === "simulasi" && $("#tnSvg")) tenantView = new TenantView({ rooms, state, master });
 function openMaster() {
   if (state.selected) selectRoom(null, false);
   master.open();
@@ -739,6 +761,7 @@ function bindDock() {
   const applyCards = () => {
     document.body.classList.toggle("cards-off", !state.cards);
     togglePress($("#btnCards"), state.cards);
+    applyInset();
   };
   const applyLabels = () => {
     scene.setLabelsVisible(state.labels);

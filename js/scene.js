@@ -2150,6 +2150,11 @@ export class KosScene {
       this.roofAlpha = Math.abs(d) <= step ? this.roofTarget : this.roofAlpha + Math.sign(d) * step;
       this._applyRoofAlpha();
     }
+    if (this.insetCur !== this.insetGoal) {
+      const d = this.insetGoal - this.insetCur, step = Math.max(1, Math.abs(d)) * Math.min(1, dt * 6);
+      this.insetCur = Math.abs(d) < 1 ? this.insetGoal : this.insetCur + Math.sign(d) * step;
+      this._applyInset();
+    }
     if (this.intro) {
       this._updateIntro(dt);
       this.renderer.render(this.scene, this.camera);
@@ -2169,12 +2174,23 @@ export class KosScene {
     this.labels.render(this.scene, this.camera);
   }
 
+  /* Panel lebar di kanan menutupi sebagian layar: geser pusat gambar ke kiri sejauh separuh lebarnya
+     (setViewOffset), jadi kamar yang di-zoom tetap di tengah area yang terlihat. 0 = normal. */
+  setInset(px) { this.insetGoal = Math.max(0, px || 0); if (this.insetCur === undefined) this.insetCur = 0; }
+  _applyInset() {
+    const s = this.insetCur || 0;
+    if (s < 0.5) { if (this.camera.view && this.camera.view.enabled) this.camera.clearViewOffset(); return; }
+    const w = this.container.clientWidth, h = this.container.clientHeight;
+    this.camera.setViewOffset(w, h, s / 2, 0, w, h);
+  }
+
   resize() {
     const w = this.container.clientWidth, h = this.container.clientHeight;
     this.renderer.setSize(w, h);
     this.labels.setSize(w, h);
     this.camera.aspect = w / h;
     this.camera.updateProjectionMatrix();
+    this._applyInset();
     if (!this.userMoved && !this.tween && !this.intro && this.controls) {
       const home = this._homeView();
       this.camera.position.copy(home.pos);

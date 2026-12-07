@@ -112,6 +112,65 @@ body[data-mode="live"] .sim-only, body[data-mode="sim"] .live-only { display: no
 .btn.primary { background: var(--accent); color: #04111d; border-color: transparent; }
 .btn:hover { filter: brightness(1.2); }
 
+/* ---------------------------------- Demo Simulasi: kamar bergaya dashboard penghuni */
+.t-ok { color: var(--ok); font-weight: 600; }
+.drawer.tenant { width: min(560px, 46vw); padding: 12px 14px; display: flex; flex-direction: column; gap: 10px; bottom: 66px; max-height: none; }
+.drawer.tenant header { margin-bottom: 0; }
+.tn-tag { font-size: 10px; font-weight: 700; letter-spacing: .06em; color: var(--accent); border: 1px solid color-mix(in srgb, var(--accent) 45%, transparent);
+  border-radius: 999px; padding: 1px 7px; margin-left: 6px; vertical-align: 2px; }
+.tn-box { background: var(--card-2); border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px; }
+.tn-hero { display: flex; gap: 12px; align-items: center; padding: 12px 14px; border-radius: 12px; background: var(--card-2);
+  border: 1px solid var(--line); border-left: 6px solid var(--st, var(--idle)); }
+.tn-hero .ico { width: 46px; height: 46px; border-radius: 50%; flex: none; display: grid; place-items: center; font-size: 22px;
+  background: color-mix(in srgb, var(--st, var(--idle)) 20%, transparent); color: var(--st, var(--idle)); }
+.tn-hero b { display: block; font-size: 20px; letter-spacing: .04em; color: var(--st, var(--idle)); }
+.tn-hero p { margin: 2px 0 0; color: #cbd5e1; font-size: 13px; }
+.tn-hero[data-status="BAHAYA"] .ico { animation: breathe 2s ease-in-out infinite; }
+.tn-tiles { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }
+.tn-tile { background: var(--card-2); border: 1px solid var(--line); border-radius: 12px; padding: 9px 10px; min-width: 0; }
+.tn-tile small { display: block; font-size: 11.5px; }
+.tn-tile b { display: block; font-size: 21px; font-variant-numeric: tabular-nums; margin-top: 2px; white-space: nowrap; }
+.tn-tile b i { font-style: normal; font-size: 12px; color: var(--muted); margin-left: 3px; font-weight: 600; }
+.tn-tile .meter { height: 5px; border-radius: 99px; background: rgba(148,163,184,.18); margin-top: 6px; position: relative; overflow: hidden; }
+.tn-tile .meter i { position: absolute; inset: 0 auto 0 0; width: 0; background: var(--st, var(--accent)); border-radius: 99px; transition: width .4s; }
+.tn-tile .sub { margin-top: 4px; }
+.tn-chart-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; }
+.tn-chart-head b { font-size: 13.5px; }
+.tn-chart { position: relative; margin-top: 6px; }
+.tn-chart svg { display: block; width: 100%; height: 170px; touch-action: pan-y; }
+.tn-chart .grid line { stroke: rgba(148,163,184,.14); }
+.tn-chart .axis text { fill: var(--muted); font-size: 10.5px; font-variant-numeric: tabular-nums; }
+.tn-chart .ref { stroke: #cbd5e1; stroke-width: 1.5; }
+.tn-chart .ref-warn { stroke: var(--muted); stroke-width: 1.5; }
+.tn-chart .ref-label { fill: #cbd5e1; font-size: 10.5px; font-weight: 600; }
+.tn-chart .line { fill: none; stroke: var(--accent); stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
+.tn-chart .area { fill: url(#tnFill); }
+.tn-chart .trip { fill: rgba(239,68,68,.16); }
+.tn-chart .cross { stroke: rgba(226,232,240,.5); stroke-width: 1; }
+.tn-chart .dot { fill: var(--accent); stroke: var(--bg); stroke-width: 2; }
+.tn-chart .empty { fill: var(--muted); font-size: 12px; }
+.k-tip { position: absolute; pointer-events: none; background: rgba(2,6,23,.95); border: 1px solid var(--line); border-radius: 9px;
+  padding: 6px 9px; font-size: 12px; white-space: nowrap; z-index: 2; }
+.k-tip b { display: block; }
+.k-tip .st { font-weight: 700; color: var(--st, var(--muted)); }
+.tn-foot { display: flex; justify-content: space-between; gap: 8px; flex-wrap: wrap; margin-top: 4px; }
+.tn-sim { border-style: dashed; }
+.tn-sim .d-label { margin: 0 0 6px; }
+.tn-sim .actions { margin-top: 10px; }
+.tn-two { display: grid; grid-template-columns: 1.15fr 1fr; gap: 10px; }
+.tn-events b, .tn-info > b { font-size: 13.5px; }
+.tn-events ol { list-style: none; margin: 6px 0 0; padding: 0; display: flex; flex-direction: column; gap: 6px; max-height: 190px; overflow-y: auto; }
+.tn-events li { display: flex; gap: 6px; font-size: 12.5px; align-items: baseline; flex-wrap: wrap; }
+.tn-events time { color: var(--muted); font-variant-numeric: tabular-nums; flex: none; font-size: 11.5px; }
+.tn-events .badge { flex: none; animation: none; }
+.tn-events .empty { color: var(--muted); }
+.tn-info { font-size: 12.5px; color: #cbd5e1; }
+.tn-info ul { margin: 6px 0 0; padding-left: 16px; display: grid; gap: 4px; }
+.tn-info .lock { margin: 8px 0 0; padding: 7px 9px; border-radius: 8px; background: rgba(2,6,23,.45); color: var(--muted); font-size: 11.5px; }
+@media (max-width: 1100px) {
+  .tn-tiles { grid-template-columns: repeat(2, 1fr); }
+  .tn-two { grid-template-columns: 1fr; }
+}
 /* -------------------------------------------------------- panel master */
 .mpanel { position: fixed; right: var(--gap); top: 74px; bottom: 66px; width: min(470px, calc(100vw - 24px)); padding: 12px 14px;
   z-index: 6; overflow-y: auto; border-top: 3px solid var(--accent); animation: slidein .2s ease-out; display: flex; flex-direction: column; gap: 8px; }
@@ -303,4 +362,16 @@ code { font-size: 11.5px; color: #bae6fd; }
   .ctl-row { grid-template-columns: 54px 1fr auto auto auto; gap: 4px; }
   .ctl-row .btn { padding: 5px 7px; }
   .who span { display: none; }
+}
+
+/* Demo Simulasi di HP: panel penghuni jadi lembar bawah yang bisa digulir */
+@media (max-width: 760px) {
+  .drawer.tenant { top: auto; left: 8px; right: 8px; width: auto; bottom: 60px; max-height: 55vh; padding: 9px 10px; gap: 8px; }
+  .tn-tag { display: none; }
+  .tn-hero { padding: 8px 10px; gap: 10px; }
+  .tn-hero .ico { width: 34px; height: 34px; font-size: 17px; }
+  .tn-hero b { font-size: 16px; }
+  .tn-hero p { font-size: 12px; }
+  .tn-tile b { font-size: 17px; }
+  .tn-chart svg { height: 140px; }
 }
