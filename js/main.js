@@ -838,7 +838,7 @@ function showIntroCaption(on) {
   clearTimeout(capTimer);
   if (!on) { cap.classList.remove("show"); return; }
   $("#introTitle").textContent = "VOLTRON";
-  $("#introSub").textContent = "Proteksi & Monitoring Daya Kos";
+  $("#introSub").textContent = "Sistem Monitoring Daya & Proteksi Listrik Kamar Kos";
   capTimer = setTimeout(() => cap.classList.add("show"), 400);
 }
 function startIntro() {

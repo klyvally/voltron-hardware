@@ -238,8 +238,91 @@ export class KosScene {
     this.scene.add(d);
   }
 
+  /* ------------------------------------------------- lampu jalan menyala */
+  /*
+   * Efek cahaya tiap lampu jalan: halo di kepala lampu, kerucut cahaya tipis ke bawah, dan
+   * genangan cahaya di tanah (semua blending aditif, tanpa bayangan → murah).
+   * Saat malam tiba lampu menyala satu per satu: berkedip sebentar lalu terang perlahan
+   * (seperti lampu jalan sungguhan); saat siang padam.
+   */
+  _lampTextures() {
+    if (this._lampTex) return this._lampTex;
+    const radial = (stops) => {
+      const c = document.createElement("canvas"); c.width = c.height = 128;
+      const x = c.getContext("2d"), gr = x.createRadialGradient(64, 64, 0, 64, 64, 64);
+      for (const [o, col] of stops) gr.addColorStop(o, col);
+      x.fillStyle = gr; x.fillRect(0, 0, 128, 128);
+      const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return t;
+    };
+    return (this._lampTex = {
+      halo: radial([[0, "rgba(255,240,205,1)"], [0.18, "rgba(255,214,140,.75)"], [0.45, "rgba(255,190,110,.18)"], [1, "rgba(255,180,100,0)"]]),
+      pool: radial([[0, "rgba(255,220,160,1)"], [0.35, "rgba(255,205,135,.6)"], [0.7, "rgba(255,190,120,.2)"], [1, "rgba(255,190,120,0)"]]),
+    });
+  }
+  _lampGlow(g, bulbMat, dir) {
+    const T = this._lampTextures();
+    const add = { transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, fog: false, toneMapped: false };
+    const head = new THREE.Vector3(0, 4.0, dir * 1.0);
+    // halo di kepala lampu
+    const haloM = new THREE.SpriteMaterial({ map: T.halo, opacity: 0, ...add });
+    const halo = new THREE.Sprite(haloM); halo.scale.setScalar(1.7); halo.position.copy(head); halo.renderOrder = 3; g.add(halo);
+    // kerucut cahaya: terang di atas, memudar ke tanah, pinggirnya lembut (fresnel)
+    const coneM = new THREE.ShaderMaterial({
+      uniforms: { uOpacity: { value: 0 }, uColor: { value: new THREE.Color(0xffd9a0) } },
+      vertexShader: `varying vec2 vUv; varying float vEdge;
+        void main() { vUv = uv; vec4 mv = modelViewMatrix * vec4(position, 1.0);
+          vec3 n = normalize(normalMatrix * normal); vEdge = abs(dot(n, normalize(-mv.xyz)));
+          gl_Position = projectionMatrix * mv; }`,
+      fragmentShader: `uniform float uOpacity; uniform vec3 uColor; varying vec2 vUv; varying float vEdge;
+        void main() { float a = (0.25 + 0.75 * pow(vUv.y, 1.3)) * pow(vEdge, 1.3) * uOpacity; gl_FragColor = vec4(uColor * a, a); }`,
+      transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide,
+    });
+    const CH = 3.85;
+    const cone = new THREE.Mesh(new THREE.ConeGeometry(1.7, CH, 20, 1, true), coneM);
+    cone.position.set(head.x, head.y - CH / 2, head.z); cone.renderOrder = 2; g.add(cone);
+    // genangan cahaya di tanah/aspal (sedikit di atas trotoar supaya tidak tertutup)
+    const poolM = new THREE.MeshBasicMaterial({ map: T.pool, opacity: 0, ...add });
+    const pool = new THREE.Mesh(new THREE.PlaneGeometry(6.4, 6.4), poolM);
+    pool.rotation.x = -Math.PI / 2; pool.position.set(head.x, 0.025, head.z); pool.renderOrder = 1; g.add(pool);
+    halo.visible = cone.visible = pool.visible = false;
+    (this.lamps = this.lamps || []).push({ bulbMat, haloM, coneM, poolM, parts: [halo, cone, pool], k: 0, t: 0, delay: 0, on: false, seed: Math.random() * 100 });
+  }
+  /** Mulai urutan menyala (malam) / padam (siang). instant = tanpa animasi. */
+  _lampsSwitch(night, instant = false) {
+    const list = this.lamps || [];
+    list.forEach((L, i) => {
+      L.on = night; L.t = 0;
+      // menyala bergelombang dari lampu dekat rumah kos ke ujung jalan, plus sedikit acak
+      L.delay = instant ? 0 : night ? 0.25 + Math.abs(L.parts[0].parent.position.x) * 0.035 + Math.random() * 0.5 : Math.random() * 0.3;
+      if (instant) L.k = night ? 1 : 0;
+    });
+  }
+  _updateLamps(dt) {
+    for (const L of this.lamps || []) {
+      L.t += dt;
+      const t = L.t - L.delay;
+      let k = L.k;
+      if (L.on) {
+        if (t < 0) k = L.k;
+        else if (t < 0.7) {                       // berkedip sebelum stabil
+          const f = Math.sin((t + L.seed) * 47) + Math.sin((t + L.seed) * 23.3);
+          k = f > 0.6 ? 0.55 : f > -0.2 ? 0.12 : 0.02;
+        } else k = Math.min(1, 0.35 + (t - 0.7) / 1.1);   // pemanasan: terang perlahan
+      } else if (t >= 0) k = Math.max(0, L.k - dt / 0.35);
+      L.k = k;
+      L.bulbMat.emissiveIntensity = 0.1 + 2.3 * k;
+      L.haloM.opacity = 0.95 * k;
+      L.coneM.uniforms.uOpacity.value = 0.42 * k;
+      L.poolM.opacity = 1.0 * k;
+      const vis = k > 0.005;
+      if (L.parts[0].visible !== vis) for (const p of L.parts) p.visible = vis;
+    }
+  }
+
   setNight(night) {
+    const changed = this.night !== night;
     this.night = night;
+    this._lampsSwitch(night, !changed);
     if (night) {
       this.scene.background = new THREE.Color(0x0d1324);
       this.scene.fog = new THREE.Fog(0x0d1324, 40, 95);
@@ -330,11 +413,20 @@ export class KosScene {
       for (let i = 0; i < spans; i++) fenceSpan(x0 + ((x1 - x0) * i) / spans, x0 + ((x1 - x0) * (i + 1)) / spans);
     };
     fenceRun(-8.75, -6.6); fenceRun(-4.6, 8.75);
-    // gerbang geser, posisi terbuka (bertumpuk di balik pagar kiri)
-    const gate = new THREE.Group(); gate.position.set(-7.6, 0, FZ - 0.28); s.add(gate);
-    box(1.9, 0.05, 0.05, fence, 0, 1.15, 0, gate); box(1.9, 0.05, 0.05, fence, 0, 0.12, 0, gate);
-    for (let x = -0.92; x <= 0.93; x += 0.155) box(0.03, 1.05, 0.03, fence, x, 0.64, 0, gate);
-    for (const x of [-0.8, 0.8]) cyl(0.05, 0.05, 0.04, M(0x111111), x, 0.05, 0, gate, 10).rotation.x = Math.PI / 2;
+    // gerbang geser, posisi terbuka: daun gerbang bersembunyi PENUH di balik bentang pagar kiri
+    // (ujungnya tertutup pilar gerbang), berjalan di rel lantai yang melintasi bukaan gerbang
+    const GZ = FZ - 0.3, GL = 1.8, GX = -6.84 - GL / 2;          // ujung kanan daun di x -6.84 (di balik pilar -6.6)
+    const railM = M(0x6b7280, { metalness: 0.6, roughness: 0.35 });
+    box(-4.76 - (-8.62), 0.03, 0.06, railM, (-8.62 + -4.76) / 2, 0.015, GZ, s);   // rel lantai
+    box(0.06, 0.12, 0.12, railM, -4.8, 0.06, GZ, s);                                // stopper di pilar kanan
+    const gate = new THREE.Group(); gate.position.set(GX, 0, GZ); s.add(gate);
+    const gateM = M(0x1f2937, { metalness: 0.45, roughness: 0.45 });
+    box(GL, 0.06, 0.05, gateM, 0, 1.2, 0, gate); box(GL, 0.06, 0.05, gateM, 0, 0.13, 0, gate);   // rangka atas & bawah
+    box(GL, 0.04, 0.04, gateM, 0, 0.8, 0, gate);                                                // rel tengah
+    for (const x of [-GL / 2 + 0.03, GL / 2 - 0.03]) box(0.06, 1.13, 0.05, gateM, x, 0.665, 0, gate);   // tiang ujung
+    const nb = 11;
+    for (let i = 1; i < nb; i++) box(0.03, 1.04, 0.03, gateM, -GL / 2 + (GL * i) / nb, 0.665, 0, gate);
+    for (const x of [-GL / 2 + 0.2, GL / 2 - 0.2]) cyl(0.05, 0.05, 0.04, M(0x111111), x, 0.08, 0, gate, 10).rotation.x = Math.PI / 2;
     // lampu kecil di atas pilar gerbang
     for (const x of [-6.6, -4.6]) sphere(0.1, new THREE.MeshStandardMaterial({ color: 0xfff1c1, emissive: 0xffd88a, emissiveIntensity: 0.6, toneMapped: false }), x, 1.6, FZ, s, 10);
     // dinding samping & belakang tapak
@@ -365,7 +457,7 @@ export class KosScene {
       box(0.08, 0.06, 1.1, pole, 0, 4.15, dir * 0.5, g);
       const bm = new THREE.MeshStandardMaterial({ color: 0xfff1c1, emissive: 0xffd88a, emissiveIntensity: 0, toneMapped: false });
       box(0.3, 0.1, 0.45, bm, 0, 4.07, dir * 1.0, g);
-      this.streetBulbs.push(bm);
+      this._lampGlow(g, bm, dir);
     };
     for (const x of [-34, -26, -3, 5, 14, 24, 34]) { streetLamp(x, 6.9, 1); streetLamp(x + 4, 13.4, -1); }
     for (const x of [-3, 5]) {
@@ -2143,6 +2235,7 @@ export class KosScene {
   /* ----------------------------------------------------------------- frame */
   render(dt) {
     this.time += dt;
+    this._updateLamps(dt);
     this._updateCity(dt);
     this._updateCats(dt);
     if (this.roofAlpha !== this.roofTarget) {
